@@ -104,6 +104,21 @@ Route::middleware(['auth', 'tenant', 'verified', 'subscription.usable'])->prefix
     Route::middleware('entitled:module,suppliers')->group(function (): void {
         Route::get('/suppliers', fn () => view('app.suppliers'))->name('suppliers');
     });
+
+    // ---------- Phase 5: sales & POS ----------
+    Route::middleware('entitled:module,pos')->group(function (): void {
+        Route::get('/pos', fn () => view('app.pos'))->name('pos');
+        Route::get('/registers', fn () => view('app.registers'))->name('registers');
+    });
+    Route::middleware('entitled:module,sales')->group(function (): void {
+        Route::get('/sales', fn () => view('app.sales'))->name('sales');
+    });
+    Route::middleware('entitled:module,customers')->group(function (): void {
+        Route::get('/customers', fn () => view('app.customers'))->name('customers');
+    });
+    Route::middleware('entitled:module,reports')->group(function (): void {
+        Route::get('/reports', fn () => view('app.reports'))->name('reports');
+    });
 });
 
 // Billing: reachable without a usable subscription (and without verification)

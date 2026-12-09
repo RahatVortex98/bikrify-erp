@@ -44,6 +44,19 @@
             @if($ent && $ent->moduleEnabled($navTenant, 'suppliers'))
                 <a href="{{ route('app.suppliers') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Suppliers</a>
             @endif
+            @if($ent && $ent->moduleEnabled($navTenant, 'pos'))
+                <a href="{{ route('app.pos') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Point of Sale</a>
+                <a href="{{ route('app.registers') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Cash Registers</a>
+            @endif
+            @if($ent && $ent->moduleEnabled($navTenant, 'sales'))
+                <a href="{{ route('app.sales') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Sales</a>
+            @endif
+            @if($ent && $ent->moduleEnabled($navTenant, 'customers'))
+                <a href="{{ route('app.customers') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Customers</a>
+            @endif
+            @if($ent && $ent->moduleEnabled($navTenant, 'reports'))
+                <a href="{{ route('app.reports') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Sales Reports</a>
+            @endif
             <a href="{{ route('app.onboarding') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Onboarding</a>
             <a href="{{ route('app.settings') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Business Settings</a>
             <a href="{{ route('app.billing.history') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Billing History</a>

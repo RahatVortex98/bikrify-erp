@@ -278,6 +278,12 @@ final class InventoryService
      * Stock out (sale / damage write-off / purchase return to supplier).
      * Without an explicit batch, FEFO allocates across batches. Lines share
      * the inbound shape; serials are required for serial-tracked products.
+     *
+     * Negative stock: when $payload['allow_negative_stock'] is true (only
+     * ever set by the sales checkout path from the tenant setting),
+     * products that track neither batches nor serials may go negative —
+     * the movement history still records every unit. Batch-tracked and
+     * serial-tracked products can never bypass their allocation rules.
      */
     public function stockOut(Tenant $tenant, User $actor, array $payload): array
     {
@@ -287,8 +293,9 @@ final class InventoryService
         if (! in_array($type, [StockMovement::SALE_OUT, StockMovement::DAMAGE_OUT, StockMovement::RETURN_OUT], true)) {
             $type = StockMovement::SALE_OUT;
         }
+        $allowNegative = (bool) ($payload['allow_negative_stock'] ?? false);
 
-        return DB::transaction(function () use ($tenant, $actor, $payload, $type) {
+        return DB::transaction(function () use ($tenant, $actor, $payload, $type, $allowNegative) {
             if (! empty($payload['idempotency_key'])) {
                 $existing = $this->movementsForKey($tenant, $payload['idempotency_key']);
                 if ($existing->isNotEmpty()) {
@@ -299,7 +306,7 @@ final class InventoryService
             $movements = [];
             foreach ($payload['lines'] as $i => $line) {
                 $key = ! empty($payload['idempotency_key']) ? $payload['idempotency_key'].':line:'.$i : null;
-                $movements = array_merge($movements, $this->applyOutbound($tenant, $actor, $payload, $line, $type, $key));
+                $movements = array_merge($movements, $this->applyOutbound($tenant, $actor, $payload, $line, $type, $key, $allowNegative));
             }
 
             AuditService::log('inventory.stock_out', $tenant->id, $actor, null, null, null, [
@@ -330,7 +337,10 @@ final class InventoryService
 
         $batchId = $this->resolveBatch($tenant, $product, $variantId, $line);
         $batch = $this->batch($batchId);
-        if ($batch && $batch->isExpired()) {
+        // Expired inbound stock is rejected, except for sale-cancellation
+        // reversals (allow_expired_inbound), where goods return to stock
+        // unsellable — FEFO will never allocate them again.
+        if ($batch && $batch->isExpired() && empty($payload['allow_expired_inbound'])) {
             throw ValidationException::withMessages(['batch' => "Batch {$batch->batch_number} is already expired and cannot receive stock."]);
         }
 
@@ -353,13 +363,13 @@ final class InventoryService
         $balance->quantity = $newQty;
         $balance->save();
 
-        $this->handleInboundSerials($tenant, $product, $variantId, $batchId, $line, $quantity, $branchId, $warehouseId);
+        $this->handleInboundSerials($tenant, $product, $variantId, $batchId, $line, $quantity, $branchId, $warehouseId, (bool) ($payload['reuse_serials'] ?? false));
 
         return $this->writeMovement($tenant, $actor, $branchId, $warehouseId, $product->id, $variantId, $batchId, $type, $quantity, $unitCost, $newQty, $line['reason'] ?? null, $idempotencyKey, $payload['reference_type'] ?? null, $payload['reference_id'] ?? null);
     }
 
     /** Returns one movement per FEFO allocation (usually one). */
-    private function applyOutbound(Tenant $tenant, User $actor, array $payload, array $line, string $type, ?string $idempotencyKey): array
+    private function applyOutbound(Tenant $tenant, User $actor, array $payload, array $line, string $type, ?string $idempotencyKey, bool $allowNegative = false): array
     {
         $product = $this->resolveProduct($tenant, (int) $line['product_id']);
         $variantId = (int) ($line['variant_id'] ?? 0);
@@ -389,7 +399,10 @@ final class InventoryService
         $movements = [];
         foreach ($allocations as $j => $allocation) {
             $balance = $this->balanceForUpdate($tenant, $branchId, $warehouseId, $product->id, $variantId, $allocation['batch_id']);
-            if ($balance->availableQuantity() < $allocation['quantity'] - 0.0001) {
+            // Negative stock is only ever permitted for plain products:
+            // batch-tracked and serial-tracked products keep their rules.
+            $canGoNegative = $allowNegative && ! $product->track_batch && ! $product->track_serial;
+            if (! $canGoNegative && $balance->availableQuantity() < $allocation['quantity'] - 0.0001) {
                 throw ValidationException::withMessages(['quantity' => 'Not enough available stock (some stock may be reserved).']);
             }
             $unitCost = $allocation['unit_cost'] ?? (float) $balance->average_cost;
@@ -432,7 +445,7 @@ final class InventoryService
     // Serial numbers
     // ------------------------------------------------------------------
 
-    private function handleInboundSerials(Tenant $tenant, Product $product, int $variantId, int $batchId, array $line, float $quantity, int $branchId, int $warehouseId): void
+    private function handleInboundSerials(Tenant $tenant, Product $product, int $variantId, int $batchId, array $line, float $quantity, int $branchId, int $warehouseId, bool $reuseSerials = false): void
     {
         $serials = $line['serials'] ?? [];
         if (! $product->track_serial) {
@@ -445,6 +458,23 @@ final class InventoryService
         if (count(array_unique($clean)) !== count($clean) || in_array('', $clean, true)) {
             throw ValidationException::withMessages(['serials' => 'Serial numbers must be unique and non-empty.']);
         }
+
+        if ($reuseSerials) {
+            // Restocking a sale return: the serials must already exist as
+            // sold units of this product/variant; flip them back in stock.
+            $found = SerialNumber::where('tenant_id', $tenant->id)->where('product_id', $product->id)
+                ->where('variant_id', $variantId)->where('status', SerialNumber::SOLD)
+                ->whereIn('serial_number', $clean)->count();
+            if ($found !== count($clean)) {
+                throw ValidationException::withMessages(['serials' => 'One or more serial numbers were not sold units of this product and cannot be restocked.']);
+            }
+            SerialNumber::where('tenant_id', $tenant->id)->where('product_id', $product->id)
+                ->where('variant_id', $variantId)->whereIn('serial_number', $clean)
+                ->update(['status' => SerialNumber::IN_STOCK, 'branch_id' => $branchId, 'warehouse_id' => $warehouseId, 'sold_at' => null]);
+
+            return;
+        }
+
         $dupes = SerialNumber::where('tenant_id', $tenant->id)->where('product_id', $product->id)
             ->whereIn('serial_number', $clean)->exists();
         if ($dupes) {
