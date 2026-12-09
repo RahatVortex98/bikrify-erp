@@ -533,6 +533,22 @@ manufacturing tests). See `docs/MANUFACTURING.md` and
 `docs/VERIFICATION_PHASE9.md`. Live MySQL 8 verification and
 concurrency testing remain outstanding; no compliance claims.
 
+### Phase 9 accounting review (2026-12-09)
+
+Focused verification of partial-completion costing, WIP
+reconciliation, and rework accounting at the founder's request
+before acceptance. Found and fixed six defects: corrected
+completions and rework recoveries were double-counted in WIP
+allocation; order cancellation was allowed with consumed materials
+(stranding WIP); standalone warehouse scrap credited WIP instead of
+Inventory; rework could cumulatively recover more than was rejected;
+rework completion did not close the order. Migration
+`2026_12_09_000802` adds `is_recovery` to completions. 11 new tests
+in `ManufacturingAccountingReviewTest`. Full suite: 274 passed,
+1226 assertions. See
+`docs/VERIFICATION_PHASE9_ACCOUNTING_REVIEW.md`.
+concurrency testing remain outstanding; no compliance claims.
+
 ## Remaining phases
 Production readiness (Phase 10) is not started; it begins only after
 the Phase 9 handover is approved. Each phase gets its own log entry
