@@ -47,7 +47,7 @@ class HrAccessController extends Controller
 
         return response($contents, 200, [
             'Content-Type' => 'application/octet-stream',
-            'Content-Disposition' => 'attachment; filename="'.$document->file_name.'"',
+            'Content-Disposition' => 'attachment; filename="'.preg_replace('/["\r\n\/\\\\]/', '_', basename($document->file_name)).'"',
         ]);
     }
 }

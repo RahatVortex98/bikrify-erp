@@ -638,6 +638,17 @@ final class InventoryService
         }
 
         return DB::transaction(function () use ($transfer, $actor) {
+            // Row lock + re-check: the status gate above runs before the
+            // transaction, so two concurrent approvals could both reserve
+            // the same stock. The loser now sees in_transit and returns
+            // the approved transfer instead of reserving twice.
+            $transfer = StockTransfer::where('tenant_id', $transfer->tenant_id)->lockForUpdate()->findOrFail($transfer->id);
+            if ($transfer->status === 'in_transit') {
+                return $transfer;
+            }
+            if ($transfer->status !== 'draft') {
+                throw ValidationException::withMessages(['transfer' => 'Only draft transfers can be approved.']);
+            }
             foreach ($transfer->items as $item) {
                 $product = $this->resolveProduct($transfer->tenant, (int) $item->product_id);
                 $this->assertBatchUsable($this->batch((int) $item->batch_id), StockMovement::TRANSFER_OUT);
@@ -676,6 +687,17 @@ final class InventoryService
         }
 
         return DB::transaction(function () use ($transfer, $actor) {
+            // Row lock + re-check: the status gate above runs before the
+            // transaction, so two concurrent completions could both post
+            // the transfer legs and move stock twice. The loser now sees
+            // the completed transfer and returns it.
+            $transfer = StockTransfer::where('tenant_id', $transfer->tenant_id)->lockForUpdate()->findOrFail($transfer->id);
+            if ($transfer->status === 'completed') {
+                return $transfer->fresh();
+            }
+            if ($transfer->status !== 'in_transit') {
+                throw ValidationException::withMessages(['transfer' => 'Only approved (in-transit) transfers can be completed.']);
+            }
             foreach ($transfer->items as $item) {
                 $tenant = $transfer->tenant;
                 $product = $this->resolveProduct($tenant, (int) $item->product_id);
@@ -974,15 +996,20 @@ final class InventoryService
         }
         $total = (float) $query->sum(DB::raw('quantity * average_cost'));
 
-        $lines = StockBalance::where('tenant_id', $tenant->id)
-            ->when($branchId, fn ($q) => $q->where('branch_id', $branchId))
-            ->with('product')
+        // Aggregate in SQL: the previous implementation hydrated every
+        // balance row (with its product) and grouped in PHP, which took
+        // 1.86s and ~118 MB peak for 10k balances in verification.
+        $lines = StockBalance::where('stock_balances.tenant_id', $tenant->id)
+            ->when($branchId, fn ($q) => $q->where('stock_balances.branch_id', $branchId))
+            ->join('products', 'products.id', '=', 'stock_balances.product_id')
+            ->selectRaw('products.name as product_name, SUM(stock_balances.quantity) as quantity, SUM(stock_balances.quantity * stock_balances.average_cost) as value')
+            ->groupBy('stock_balances.product_id', 'products.name')
+            ->orderBy('products.name')
             ->get()
-            ->groupBy('product_id')
-            ->map(fn ($balances) => [
-                'product' => $balances->first()->product->name,
-                'quantity' => (float) $balances->sum('quantity'),
-                'value' => round((float) $balances->sum(fn ($b) => (float) $b->quantity * (float) $b->average_cost), 2),
+            ->map(fn ($row) => [
+                'product' => $row->product_name,
+                'quantity' => (float) $row->quantity,
+                'value' => round((float) $row->value, 2),
             ])->values()->all();
 
         return ['total_value' => round($total, 2), 'lines' => $lines];

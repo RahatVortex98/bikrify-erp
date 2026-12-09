@@ -9,6 +9,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -139,7 +140,13 @@ final class JournalService
         $lines = $this->validatedLines($tenant, $data['lines'] ?? []);
         $this->assertBalanced($lines);
 
-        return DB::transaction(function () use ($tenant, $actor, $data, $lines, $idempotencyKey) {
+        // Three attempts: Laravel retries deadlock victims automatically.
+        // A concurrent insert of the same idempotency key can still
+        // surface as a unique violation (the check above ran before the
+        // other transaction committed); the catch below turns that
+        // race into a replay instead of a database error.
+        try {
+            return DB::transaction(function () use ($tenant, $actor, $data, $lines, $idempotencyKey) {
             if ($idempotencyKey !== null && $idempotencyKey !== '') {
                 $existing = JournalEntry::where('tenant_id', $tenant->id)->where('idempotency_key', $idempotencyKey)->first();
                 if ($existing) {
@@ -166,7 +173,17 @@ final class JournalService
             AuditService::log('journal.posted', $tenant->id, $actor, JournalEntry::class, $entry->id, null, ['reference' => $entry->reference, 'type' => $entry->type, 'source' => $entry->source_type]);
 
             return $entry->fresh();
-        });
+        }, 3);
+        } catch (UniqueConstraintViolationException $e) {
+            if ($idempotencyKey !== null && $idempotencyKey !== '') {
+                $existing = JournalEntry::where('tenant_id', $tenant->id)->where('idempotency_key', $idempotencyKey)->first();
+                if ($existing) {
+                    return $existing->fresh();
+                }
+            }
+
+            throw $e;
+        }
     }
 
     /**

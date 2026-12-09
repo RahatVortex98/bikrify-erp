@@ -278,6 +278,12 @@ final class HrService
         $this->requireHr($employee->tenant, $actor);
         $this->requirePermission($actor, 'hr.manage');
         BranchAccess::assertCanAccessBranch($actor, $employee->branch_id);
+        // Upload guard (Phase 10 hardening): bound private-storage abuse.
+        // No type allowlist here — HR documents legitimately include
+        // contracts in varied formats; size is the enforced bound.
+        if (strlen($contents) > 5 * 1024 * 1024) {
+            throw ValidationException::withMessages(['document' => 'Document must not exceed 5 MB.']);
+        }
         $path = 'hr-documents/'.$employee->tenant_id.'/'.$employee->id.'/'.uniqid().'_'.preg_replace('/[^A-Za-z0-9._-]/', '_', $fileName);
         Storage::disk('local')->put($path, $contents);
         $document = EmployeeDocument::create([

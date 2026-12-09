@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Account;
+use App\Models\AccountingPeriod;
 use App\Models\AuditLog;
 use App\Models\Branch;
 use App\Models\CashBankAccount;
@@ -371,7 +372,12 @@ class AccountingReviewTest extends TestCase
         [$tenant, $owner, $branch, $warehouse] = $this->setupTenant();
         $svc = app(AccountingService::class);
         $fy1 = $svc->createFiscalYear($tenant, $owner, ['name' => 'FY 2025-26', 'start_date' => '2025-07-01', 'end_date' => '2026-06-30']);
-        $fy2 = $svc->createFiscalYear($tenant, $owner, ['name' => 'FY 2026-27', 'start_date' => '2026-07-01', 'end_date' => '2027-06-30']);
+        // The default fiscal year covering today (2026-07-01) is created
+        // automatically at registration; reuse it instead of creating a
+        // duplicate (MySQL DATE comparison correctly rejects duplicates
+        // that SQLite's text storage masked).
+        $fy2 = \App\Models\FiscalYear::where('tenant_id', $tenant->id)->whereDate('start_date', '2026-07-01')->first()
+            ?? $svc->createFiscalYear($tenant, $owner, ['name' => 'FY 2026-27', 'start_date' => '2026-07-01', 'end_date' => '2027-06-30']);
         $cash = $this->account($tenant, '1010');
         $revenue = $this->account($tenant, '4010');
         $rent = $this->account($tenant, '5020');
@@ -448,6 +454,30 @@ class AccountingReviewTest extends TestCase
         $svc->closeFiscalYear($fy2->fresh(), $owner);
         $this->assertSame('550.00', $this->glBalance($tenant, '3020'));
         $this->assertSame(2, JournalEntry::where('tenant_id', $tenant->id)->where('type', JournalEntry::CLOSING)->where('status', JournalEntry::POSTED)->count());
+    }
+
+    public function test_ensure_fiscal_year_is_idempotent_and_rejects_duplicate_start_date(): void
+    {
+        [$tenant, $owner] = $this->setupTenant();
+        $svc = app(AccountingService::class);
+
+        $first = $svc->ensureFiscalYear($tenant);
+        $second = $svc->ensureFiscalYear($tenant);
+
+        $this->assertSame($first->id, $second->id);
+        $this->assertSame(1, FiscalYear::where('tenant_id', $tenant->id)->count());
+        $this->assertSame(12, AccountingPeriod::where('tenant_id', $tenant->id)->where('fiscal_year_id', $first->id)->count());
+
+        try {
+            $svc->createFiscalYear($tenant, $owner, [
+                'name' => 'Duplicate FY', 'start_date' => $first->start_date->toDateString(),
+                'end_date' => $first->end_date->toDateString(),
+            ]);
+            $this->fail('Duplicate fiscal-year start date was allowed.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('start_date', $e->errors());
+        }
+        $this->assertSame(1, FiscalYear::where('tenant_id', $tenant->id)->count());
     }
 
     // ------------------------------------------------------------------

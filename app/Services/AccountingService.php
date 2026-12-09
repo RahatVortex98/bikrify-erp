@@ -233,16 +233,31 @@ final class AccountingService
         $end = sprintf('%04d-06-30', $startYear + 1);
 
         return DB::transaction(function () use ($tenant, $start, $end, $startYear): FiscalYear {
-            $fy = FiscalYear::firstOrCreate(
-                ['tenant_id' => $tenant->id, 'start_date' => $start, 'end_date' => $end],
-                ['name' => 'FY '.($startYear).'-'.substr((string) ($startYear + 1), 2), 'status' => FiscalYear::OPEN, 'is_default' => true],
-            );
+            // whereDate: date-cast attributes are stored with a time
+            // component on SQLite, so a bare equality lookup misses the
+            // existing row there (MySQL DATE columns coerce it away).
+            // Using whereDate keeps duplicate detection identical on
+            // both drivers.
+            $fy = FiscalYear::where('tenant_id', $tenant->id)
+                ->whereDate('start_date', $start)->whereDate('end_date', $end)->first();
+            if (! $fy) {
+                $fy = FiscalYear::create([
+                    'tenant_id' => $tenant->id, 'start_date' => $start, 'end_date' => $end,
+                    'name' => 'FY '.($startYear).'-'.substr((string) ($startYear + 1), 2), 'status' => FiscalYear::OPEN, 'is_default' => true,
+                ]);
+            }
             $cursor = \Carbon\Carbon::parse($start);
             while ($cursor->toDateString() <= $end) {
-                AccountingPeriod::firstOrCreate(
-                    ['tenant_id' => $tenant->id, 'fiscal_year_id' => $fy->id, 'start_date' => $cursor->copy()->startOfMonth()->toDateString()],
-                    ['name' => $cursor->format('F Y'), 'end_date' => $cursor->copy()->endOfMonth()->toDateString(), 'status' => AccountingPeriod::OPEN],
-                );
+                $periodStart = $cursor->copy()->startOfMonth()->toDateString();
+                $period = AccountingPeriod::where('tenant_id', $tenant->id)
+                    ->where('fiscal_year_id', $fy->id)->whereDate('start_date', $periodStart)->first();
+                if (! $period) {
+                    AccountingPeriod::create([
+                        'tenant_id' => $tenant->id, 'fiscal_year_id' => $fy->id,
+                        'name' => $cursor->format('F Y'), 'start_date' => $periodStart,
+                        'end_date' => $cursor->copy()->endOfMonth()->toDateString(), 'status' => AccountingPeriod::OPEN,
+                    ]);
+                }
                 $cursor->addMonth();
             }
 
@@ -316,7 +331,7 @@ final class AccountingService
         if ($start >= $end) {
             throw ValidationException::withMessages(['end_date' => 'Fiscal year end date must be after the start date.']);
         }
-        if (FiscalYear::where('tenant_id', $tenant->id)->where('start_date', $start)->exists()) {
+        if (FiscalYear::where('tenant_id', $tenant->id)->whereDate('start_date', $start)->exists()) {
             throw ValidationException::withMessages(['start_date' => 'A fiscal year already starts on this date.']);
         }
 
@@ -459,11 +474,18 @@ final class AccountingService
             $closing = JournalEntry::where('tenant_id', $locked->tenant_id)->where('type', JournalEntry::CLOSING)
                 ->where('source_type', FiscalYear::class)->where('source_id', $locked->id)
                 ->where('status', JournalEntry::POSTED)->orderByDesc('id')->first();
+            // Unlock first: the reversal is dated today, inside this
+            // year's periods, and assertPeriodOpen rejects postings
+            // into locked periods. Reversing before unlocking made
+            // every reopen fail on MySQL (SQLite masked it with a
+            // duplicate open fiscal year). The transaction keeps the
+            // unlock + reversal atomic: a failed reversal rolls the
+            // periods back to locked.
+            $locked->periods()->update(['status' => AccountingPeriod::OPEN]);
+            $locked->update(['status' => FiscalYear::OPEN]);
             if ($closing) {
                 app(JournalService::class)->reverse($closing, $actor, ['description' => 'Reopen '.$locked->name]);
             }
-            $locked->periods()->update(['status' => AccountingPeriod::OPEN]);
-            $locked->update(['status' => FiscalYear::OPEN]);
             AuditService::log('accounting.fiscal_year_reopened', $locked->tenant_id, $actor, FiscalYear::class, $locked->id, null, ['name' => $locked->name]);
 
             return $locked->fresh();

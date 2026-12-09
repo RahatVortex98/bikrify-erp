@@ -240,6 +240,16 @@ class QualityService
 
         return DB::transaction(function () use ($tenant, $actor, $rework, $idempotencyKey): ProductionCompletion {
             $locked = ReworkOrder::where('tenant_id', $tenant->id)->lockForUpdate()->findOrFail($rework->id);
+            // Replay re-check inside the transaction, after the row lock:
+            // the pre-transaction check can miss a concurrent recovery
+            // that had not committed yet. The loser returns the winner's
+            // recovery instead of failing the status gate below.
+            if ($idempotencyKey) {
+                $replay = ProductionCompletion::where('tenant_id', $tenant->id)->where('idempotency_key', $idempotencyKey)->first();
+                if ($replay) {
+                    return $replay;
+                }
+            }
             if ($locked->status !== ReworkOrder::IN_PROGRESS) {
                 throw ValidationException::withMessages(['rework' => 'Only an in-progress rework order can be completed.']);
             }

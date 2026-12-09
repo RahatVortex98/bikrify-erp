@@ -23,6 +23,7 @@ use App\Models\Unit;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -691,39 +692,62 @@ final class SaleService
             throw ValidationException::withMessages(['sale' => 'Payments can only be recorded against completed sales.']);
         }
         BranchAccess::assertCanAccessBranch($actor, $sale->branch_id);
+        $paymentKey = ! empty($data['idempotency_key']) ? $data['idempotency_key'].':pay:0' : null;
+        // Idempotency before the status gates, using the exact key
+        // applyPayments stores (key suffixed with :pay:0). Checking the
+        // bare key could never match and duplicate payments slipped
+        // through to the unique index under concurrency.
+        if ($paymentKey !== null) {
+            $existing = SalePayment::where('tenant_id', $sale->tenant_id)->where('idempotency_key', $paymentKey)->first();
+            if ($existing) {
+                return $existing;
+            }
+        }
 
-        return DB::transaction(function () use ($sale, $actor, $data) {
-            if (! empty($data['idempotency_key'])) {
-                $existing = SalePayment::where('tenant_id', $sale->tenant_id)
-                    ->where('idempotency_key', $data['idempotency_key'])->first();
+        try {
+            return DB::transaction(function () use ($sale, $actor, $data, $paymentKey) {
+                $sale = Sale::where('tenant_id', $sale->tenant_id)->lockForUpdate()->findOrFail($sale->id);
+                if ($paymentKey !== null) {
+                    $existing = SalePayment::where('tenant_id', $sale->tenant_id)
+                        ->where('idempotency_key', $paymentKey)->first();
+                    if ($existing) {
+                        return $existing;
+                    }
+                }
+                $this->applyPayments($sale->fresh(), $actor, [[
+                    'payment_method' => $data['payment_method'] ?? 'cash',
+                    'amount' => $data['amount'] ?? 0,
+                    'reference' => $data['reference'] ?? null,
+                    'paid_at' => $data['paid_at'] ?? now()->toDateString(),
+                ]], $data['idempotency_key'] ?? null, false);
+
+                $this->recalcSale($sale->fresh());
+                $this->recordCashMovements($sale->fresh(), $actor);
+
+                $payment = SalePayment::where('tenant_id', $sale->tenant_id)->where('sale_id', $sale->id)
+                    ->orderByDesc('id')->first();
+                // Accounting: Dr Cash/Bank (or Advances) / Cr Accounts Receivable.
+                if ($payment) {
+                    $this->posting->postCustomerPayment($payment, $actor);
+                }
+
+                AuditService::log('sale.payment', $sale->tenant_id, $actor, Sale::class, $sale->id, null, [
+                    'invoice_no' => $sale->invoice_no, 'amount' => (float) ($data['amount'] ?? 0),
+                    'method' => $data['payment_method'] ?? 'cash',
+                ]);
+
+                return $payment;
+            }, 3);
+        } catch (UniqueConstraintViolationException $e) {
+            if ($paymentKey !== null) {
+                $existing = SalePayment::where('tenant_id', $sale->tenant_id)->where('idempotency_key', $paymentKey)->first();
                 if ($existing) {
                     return $existing;
                 }
             }
-            $this->applyPayments($sale->fresh(), $actor, [[
-                'payment_method' => $data['payment_method'] ?? 'cash',
-                'amount' => $data['amount'] ?? 0,
-                'reference' => $data['reference'] ?? null,
-                'paid_at' => $data['paid_at'] ?? now()->toDateString(),
-            ]], $data['idempotency_key'] ?? null, false);
 
-            $this->recalcSale($sale->fresh());
-            $this->recordCashMovements($sale->fresh(), $actor);
-
-            $payment = SalePayment::where('tenant_id', $sale->tenant_id)->where('sale_id', $sale->id)
-                ->orderByDesc('id')->first();
-            // Accounting: Dr Cash/Bank (or Advances) / Cr Accounts Receivable.
-            if ($payment) {
-                $this->posting->postCustomerPayment($payment, $actor);
-            }
-
-            AuditService::log('sale.payment', $sale->tenant_id, $actor, Sale::class, $sale->id, null, [
-                'invoice_no' => $sale->invoice_no, 'amount' => (float) ($data['amount'] ?? 0),
-                'method' => $data['payment_method'] ?? 'cash',
-            ]);
-
-            return $payment;
-        });
+            throw $e;
+        }
     }
 
     private function assertCreditLimit(Sale $sale, float $newDue): void

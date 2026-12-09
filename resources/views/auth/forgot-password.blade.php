@@ -1,0 +1,14 @@
+@extends('layouts.public')
+@section('content')
+<div class="mx-auto max-w-md px-4 py-12 sm:px-6">
+<h1 class="text-2xl font-bold text-[#0F1E3A]">Reset your password</h1>
+<p class="mt-2 text-sm text-slate-500">Enter the email address for your account and we will send a reset link.</p>
+@if(session('status'))<div class="mt-4 rounded-lg bg-green-50 px-4 py-3 text-sm text-green-800">{{ session('status') }}</div>@endif
+@if($errors->any())<div class="mt-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800"><ul class="list-disc pl-5">@foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul></div>@endif
+<form method="POST" action="{{ route('password.email') }}" class="mt-6 space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">@csrf
+<div><label class="text-sm font-medium">Email</label><input required type="email" name="email" value="{{ old('email') }}" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"></div>
+<button class="w-full rounded-lg bg-[#0F1E3A] px-4 py-2.5 font-semibold text-white">Send reset link</button>
+</form>
+<p class="mt-4 text-center text-sm text-slate-500"><a class="font-semibold text-[#0F1E3A]" href="{{ route('login') }}">Back to log in</a></p>
+</div>
+@endsection

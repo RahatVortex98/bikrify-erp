@@ -127,7 +127,7 @@ return new class extends Migration
             $table->unsignedBigInteger('variant_id')->default(0);
             $table->decimal('price', 15, 4);
             $table->timestamps();
-            $table->unique(['tenant_id', 'customer_id', 'product_id', 'variant_id']);
+            $table->unique(['tenant_id', 'customer_id', 'product_id', 'variant_id'], 'cpp_tenant_customer_product_variant');
         });
 
         Schema::create('register_sessions', function (Blueprint $table): void {
@@ -174,6 +174,11 @@ return new class extends Migration
         Schema::dropIfExists('sale_items');
 
         Schema::table('sales', function (Blueprint $table): void {
+            // MySQL refuses to drop a column still used by a foreign key:
+            // drop the constraints first (SQLite tolerated the omission).
+            $table->dropForeign(['warehouse_id']);
+            $table->dropForeign(['cashier_id']);
+            $table->dropForeign(['cancelled_by']);
             $table->dropIndex(['tenant_id', 'branch_id']);
             $table->dropIndex(['tenant_id', 'customer_id']);
             $table->dropIndex(['tenant_id', 'cashier_id']);

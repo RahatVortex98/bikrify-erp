@@ -614,6 +614,16 @@ class ManufacturingService
 
         return DB::transaction(function () use ($tenant, $actor, $order, $lines, $meta, $idempotencyKey): array {
             $locked = ProductionOrder::where('tenant_id', $tenant->id)->lockForUpdate()->findOrFail($order->id);
+            // Replay re-check inside the transaction, after the row lock:
+            // the pre-transaction check can miss a concurrent issue that
+            // had not committed yet. The loser returns the winner's
+            // issues instead of failing the requirement gate below.
+            if ($idempotencyKey) {
+                $replay = MaterialIssue::where('tenant_id', $tenant->id)->where('idempotency_key', 'like', $idempotencyKey.':line:%')->where('kind', MaterialIssue::ISSUE)->get();
+                if ($replay->isNotEmpty()) {
+                    return $replay->all();
+                }
+            }
             $remaining = $this->remainingRequired($locked);
             $snapshotIds = array_map(fn ($l) => (int) $l['product_id'], $locked->bom_snapshot['lines'] ?? []);
             $issues = [];
@@ -880,6 +890,17 @@ class ManufacturingService
 
         return DB::transaction(function () use ($tenant, $actor, $order, $data, $idempotencyKey): ProductionCompletion {
             $locked = ProductionOrder::where('tenant_id', $tenant->id)->lockForUpdate()->findOrFail($order->id);
+            // Replay re-check inside the transaction: the pre-transaction
+            // check above can miss a concurrent completion that had not
+            // committed yet. The row lock serializes the two requests,
+            // so the loser now sees the winner's completion and returns
+            // it instead of failing the status gate below.
+            if ($idempotencyKey) {
+                $replay = ProductionCompletion::where('tenant_id', $tenant->id)->where('idempotency_key', $idempotencyKey)->first();
+                if ($replay) {
+                    return $replay;
+                }
+            }
             if (! $locked->isOpen()) {
                 throw ValidationException::withMessages(['order' => 'Only an open production order can be completed.']);
             }

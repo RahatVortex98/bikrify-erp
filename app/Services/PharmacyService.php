@@ -292,6 +292,16 @@ final class PharmacyService
         $this->requirePharmacy($prescription->tenant, $actor);
         $this->requirePermission($actor, 'pharmacy.prescriptions.manage');
         BranchAccess::assertCanAccessBranch($actor, $prescription->branch_id);
+        // Upload guard (Phase 10 hardening): prescriptions are scans or
+        // photos, served back as octet-stream downloads. Reject anything
+        // else and anything over 5 MiB before it reaches private storage.
+        if (strlen($contents) > 5 * 1024 * 1024) {
+            throw ValidationException::withMessages(['attachment' => 'Prescription attachment must not exceed 5 MB.']);
+        }
+        $extension = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+        if (! in_array($extension, ['pdf', 'jpg', 'jpeg', 'png'], true)) {
+            throw ValidationException::withMessages(['attachment' => 'Prescription attachment must be a PDF or image file.']);
+        }
         $path = 'pharmacy-prescriptions/'.$prescription->tenant_id.'/'.$prescription->id.'/'.uniqid().'_'.preg_replace('/[^A-Za-z0-9._-]/', '_', $fileName);
         Storage::disk('local')->put($path, $contents);
         $prescription->update(['attachment_path' => $path, 'attachment_name' => $fileName]);

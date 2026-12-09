@@ -16,6 +16,11 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class PharmacyAccessController extends Controller
 {
+    private static function safeFileName(string $name): string
+    {
+        return preg_replace('/["\r\n\/\\\\]/', '_', basename($name)) ?: 'file';
+    }
+
     public function prescriptionAttachment(Prescription $prescription, PharmacyService $pharmacy): Response
     {
         $tenant = TenantContext::get() ?? auth()->user()->tenant;
@@ -33,7 +38,7 @@ class PharmacyAccessController extends Controller
 
         return response($contents, 200, [
             'Content-Type' => 'application/octet-stream',
-            'Content-Disposition' => 'attachment; filename="'.($prescription->attachment_name ?? 'prescription').'"',
+            'Content-Disposition' => 'attachment; filename="'.self::safeFileName($prescription->attachment_name ?? 'prescription').'"',
         ]);
     }
 
@@ -52,7 +57,7 @@ class PharmacyAccessController extends Controller
 
         return response(Storage::disk('local')->get($recall->document_path), 200, [
             'Content-Type' => 'application/octet-stream',
-            'Content-Disposition' => 'attachment; filename="'.($recall->document_name ?? 'recall-document').'"',
+            'Content-Disposition' => 'attachment; filename="'.self::safeFileName($recall->document_name ?? 'recall-document').'"',
         ]);
     }
 }

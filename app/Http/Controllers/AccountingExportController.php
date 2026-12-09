@@ -110,7 +110,7 @@ class AccountingExportController extends Controller
 
         return response($contents, 200, [
             'Content-Type' => 'application/octet-stream',
-            'Content-Disposition' => 'attachment; filename="'.basename($expense->attachment_path).'"',
+            'Content-Disposition' => 'attachment; filename="'.preg_replace('/["\r\n\/\\\\]/', '_', basename($expense->attachment_path)).'"',
         ]);
     }
 }

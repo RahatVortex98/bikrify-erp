@@ -84,6 +84,10 @@ final class ExpenseService
         return DB::transaction(function () use ($tenant, $actor, $data, $amount) {
             $attachmentPath = null;
             if (! empty($data['attachment_contents']) && ! empty($data['attachment_name'])) {
+                // Upload guard (Phase 10 hardening): bound private-storage abuse.
+                if (strlen((string) $data['attachment_contents']) > 5 * 1024 * 1024) {
+                    throw ValidationException::withMessages(['attachment' => 'Expense attachment must not exceed 5 MB.']);
+                }
                 $attachmentPath = 'expenses/'.$tenant->id.'/'.uniqid('', true).'-'.basename((string) $data['attachment_name']);
                 Storage::disk('local')->put($attachmentPath, $data['attachment_contents']);
             }

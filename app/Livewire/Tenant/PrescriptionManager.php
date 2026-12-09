@@ -37,6 +37,7 @@ class PrescriptionManager extends Component
                 'valid_until' => $this->validUntil ?: null, 'notes' => $this->notes ?: null, 'items' => $this->items,
             ]);
             if ($this->attachment) {
+                $this->validate(['attachment' => 'file|mimes:pdf,jpg,jpeg,png|max:5120']);
                 $service->uploadPrescriptionAttachment($rx, auth()->user(), file_get_contents($this->attachment->getRealPath()), $this->attachment->getClientOriginalName());
             }
             $this->message = 'Prescription '.$rx->reference.' created as a draft. Uploading a prescription does not validate it — verification is a separate authorized step.';

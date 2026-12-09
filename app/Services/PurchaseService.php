@@ -16,6 +16,7 @@ use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -230,7 +231,104 @@ final class PurchaseService
         BranchAccess::assertCanAccessBranch($actor, $purchase->branch_id);
         BranchAccess::assertCanAccessWarehouse($actor, $purchase->warehouse_id);
 
-        return DB::transaction(function () use ($purchase, $actor, $payload) {
+        // Lock the purchase row so the in-transaction replay check below
+        // sees a concurrent receipt that committed while this request
+        // waited; retry deadlocks, and turn a residual unique-key race
+        // into a replay of the winning receipt (catch at the end).
+        try {
+            return DB::transaction(function () use ($purchase, $actor, $payload) {
+                $purchase = Purchase::where('tenant_id', $purchase->tenant_id)->lockForUpdate()->findOrFail($purchase->id);
+                if (! empty($payload['idempotency_key'])) {
+                    $existing = PurchaseReceipt::where('tenant_id', $purchase->tenant_id)
+                        ->where('idempotency_key', $payload['idempotency_key'])->first();
+                    if ($existing) {
+                        return $existing;
+                    }
+                }
+
+                $lines = $payload['lines'] ?? [];
+                if ($lines === []) {
+                    throw ValidationException::withMessages(['lines' => 'At least one receipt line is required.']);
+                }
+
+                // Resolve batches first (creates batch rows for new batch numbers),
+                // so receipt items can record the exact batch each line landed in.
+                $prepared = [];
+                foreach ($lines as $line) {
+                    $item = PurchaseItem::where('tenant_id', $purchase->tenant_id)
+                        ->where('purchase_id', $purchase->id)->findOrFail((int) $line['purchase_item_id']);
+                    $quantity = (float) ($line['quantity'] ?? 0);
+                    if ($quantity <= 0) {
+                        throw ValidationException::withMessages(['quantity' => 'Receipt quantity must be greater than zero.']);
+                    }
+                    if ($quantity > $item->remainingQuantity() + 0.0001) {
+                        throw ValidationException::withMessages(['quantity' => "Cannot receive more than the remaining ordered quantity for {$item->product->name}."]);
+                    }
+                    $product = $this->inventory->resolveProduct($purchase->tenant, $item->product_id);
+                    // Phase 8: expired goods cannot be received into stock.
+                    // Batch numbers, manufacturer and manufacture date flow
+                    // through to InventoryService::resolveBatch unchanged.
+                    if (! empty($line['expiry_date']) && $line['expiry_date'] < now()->toDateString()) {
+                        throw ValidationException::withMessages(['expiry_date' => "Batch for {$product->name} expired on {$line['expiry_date']} and cannot be received."]);
+                    }
+                    $batchLine = array_merge($line, ['supplier_id' => $purchase->supplier_id, 'unit_cost' => $line['unit_cost'] ?? $item->unit_cost]);
+                    $batchId = $this->inventory->resolveBatch($purchase->tenant, $product, $item->variant_id, $batchLine);
+                    $prepared[] = ['item' => $item, 'product' => $product, 'quantity' => $quantity, 'batch_id' => $batchId, 'line' => $line];
+                }
+
+                $receipt = PurchaseReceipt::create([
+                    'tenant_id' => $purchase->tenant_id, 'purchase_id' => $purchase->id,
+                    'branch_id' => $purchase->branch_id, 'warehouse_id' => $purchase->warehouse_id,
+                    'receipt_no' => $this->nextReference($purchase->tenant, null, PurchaseReceipt::class, 'GRN'),
+                    'received_at' => now(), 'received_by' => $actor->id,
+                    'notes' => $payload['notes'] ?? null, 'idempotency_key' => $payload['idempotency_key'] ?? null,
+                ]);
+
+                $stockLines = [];
+                foreach ($prepared as $row) {
+                    PurchaseReceiptItem::create([
+                        'tenant_id' => $purchase->tenant_id, 'purchase_receipt_id' => $receipt->id,
+                        'purchase_item_id' => $row['item']->id, 'product_id' => $row['item']->product_id,
+                        'variant_id' => $row['item']->variant_id, 'batch_id' => $row['batch_id'],
+                        'quantity' => $row['quantity'], 'unit_cost' => $row['line']['unit_cost'] ?? $row['item']->unit_cost,
+                        'serial_numbers' => $row['line']['serials'] ?? null,
+                    ]);
+                    $stockLines[] = [
+                        'product_id' => $row['item']->product_id, 'variant_id' => $row['item']->variant_id,
+                        'batch_id' => $row['batch_id'], 'batch_number' => $row['line']['batch_number'] ?? null,
+                        'manufacture_date' => $row['line']['manufacture_date'] ?? null,
+                        'expiry_date' => $row['line']['expiry_date'] ?? null,
+                        'supplier_id' => $purchase->supplier_id,
+                        'quantity' => $row['quantity'], 'unit_cost' => $row['line']['unit_cost'] ?? $row['item']->unit_cost,
+                        'serials' => $row['line']['serials'] ?? [],
+                        'reason' => 'Goods received: '.$purchase->reference,
+                    ];
+                }
+
+                $this->inventory->stockIn($purchase->tenant, $actor, [
+                    'branch_id' => $purchase->branch_id, 'warehouse_id' => $purchase->warehouse_id,
+                    'movement_type' => StockMovement::PURCHASE_IN,
+                    'reference_type' => PurchaseReceipt::class, 'reference_id' => $receipt->id,
+                    'idempotency_key' => ! empty($payload['idempotency_key']) ? $payload['idempotency_key'].':stock' : null,
+                    'lines' => $stockLines,
+                ]);
+
+                foreach ($prepared as $row) {
+                    $row['item']->increment('received_quantity', $row['quantity']);
+                }
+                $this->refreshStatus($purchase);
+
+                // Accounting: Dr Inventory / Cr Accounts Payable, in the
+                // same transaction — a failed posting rolls back the receipt.
+                $this->posting->postPurchaseReceipt($receipt->fresh(), $actor);
+
+                AuditService::log('purchase.received', $purchase->tenant_id, $actor, Purchase::class, $purchase->id, null, [
+                    'reference' => $purchase->reference, 'receipt_no' => $receipt->receipt_no, 'lines' => count($prepared),
+                ]);
+
+                return $receipt->fresh();
+            }, 3);
+        } catch (UniqueConstraintViolationException $e) {
             if (! empty($payload['idempotency_key'])) {
                 $existing = PurchaseReceipt::where('tenant_id', $purchase->tenant_id)
                     ->where('idempotency_key', $payload['idempotency_key'])->first();
@@ -239,88 +337,8 @@ final class PurchaseService
                 }
             }
 
-            $lines = $payload['lines'] ?? [];
-            if ($lines === []) {
-                throw ValidationException::withMessages(['lines' => 'At least one receipt line is required.']);
-            }
-
-            // Resolve batches first (creates batch rows for new batch numbers),
-            // so receipt items can record the exact batch each line landed in.
-            $prepared = [];
-            foreach ($lines as $line) {
-                $item = PurchaseItem::where('tenant_id', $purchase->tenant_id)
-                    ->where('purchase_id', $purchase->id)->findOrFail((int) $line['purchase_item_id']);
-                $quantity = (float) ($line['quantity'] ?? 0);
-                if ($quantity <= 0) {
-                    throw ValidationException::withMessages(['quantity' => 'Receipt quantity must be greater than zero.']);
-                }
-                if ($quantity > $item->remainingQuantity() + 0.0001) {
-                    throw ValidationException::withMessages(['quantity' => "Cannot receive more than the remaining ordered quantity for {$item->product->name}."]);
-                }
-                $product = $this->inventory->resolveProduct($purchase->tenant, $item->product_id);
-                // Phase 8: expired goods cannot be received into stock.
-                // Batch numbers, manufacturer and manufacture date flow
-                // through to InventoryService::resolveBatch unchanged.
-                if (! empty($line['expiry_date']) && $line['expiry_date'] < now()->toDateString()) {
-                    throw ValidationException::withMessages(['expiry_date' => "Batch for {$product->name} expired on {$line['expiry_date']} and cannot be received."]);
-                }
-                $batchLine = array_merge($line, ['supplier_id' => $purchase->supplier_id, 'unit_cost' => $line['unit_cost'] ?? $item->unit_cost]);
-                $batchId = $this->inventory->resolveBatch($purchase->tenant, $product, $item->variant_id, $batchLine);
-                $prepared[] = ['item' => $item, 'product' => $product, 'quantity' => $quantity, 'batch_id' => $batchId, 'line' => $line];
-            }
-
-            $receipt = PurchaseReceipt::create([
-                'tenant_id' => $purchase->tenant_id, 'purchase_id' => $purchase->id,
-                'branch_id' => $purchase->branch_id, 'warehouse_id' => $purchase->warehouse_id,
-                'receipt_no' => $this->nextReference($purchase->tenant, null, PurchaseReceipt::class, 'GRN'),
-                'received_at' => now(), 'received_by' => $actor->id,
-                'notes' => $payload['notes'] ?? null, 'idempotency_key' => $payload['idempotency_key'] ?? null,
-            ]);
-
-            $stockLines = [];
-            foreach ($prepared as $row) {
-                PurchaseReceiptItem::create([
-                    'tenant_id' => $purchase->tenant_id, 'purchase_receipt_id' => $receipt->id,
-                    'purchase_item_id' => $row['item']->id, 'product_id' => $row['item']->product_id,
-                    'variant_id' => $row['item']->variant_id, 'batch_id' => $row['batch_id'],
-                    'quantity' => $row['quantity'], 'unit_cost' => $row['line']['unit_cost'] ?? $row['item']->unit_cost,
-                    'serial_numbers' => $row['line']['serials'] ?? null,
-                ]);
-                $stockLines[] = [
-                    'product_id' => $row['item']->product_id, 'variant_id' => $row['item']->variant_id,
-                    'batch_id' => $row['batch_id'], 'batch_number' => $row['line']['batch_number'] ?? null,
-                    'manufacture_date' => $row['line']['manufacture_date'] ?? null,
-                    'expiry_date' => $row['line']['expiry_date'] ?? null,
-                    'supplier_id' => $purchase->supplier_id,
-                    'quantity' => $row['quantity'], 'unit_cost' => $row['line']['unit_cost'] ?? $row['item']->unit_cost,
-                    'serials' => $row['line']['serials'] ?? [],
-                    'reason' => 'Goods received: '.$purchase->reference,
-                ];
-            }
-
-            $this->inventory->stockIn($purchase->tenant, $actor, [
-                'branch_id' => $purchase->branch_id, 'warehouse_id' => $purchase->warehouse_id,
-                'movement_type' => StockMovement::PURCHASE_IN,
-                'reference_type' => PurchaseReceipt::class, 'reference_id' => $receipt->id,
-                'idempotency_key' => ! empty($payload['idempotency_key']) ? $payload['idempotency_key'].':stock' : null,
-                'lines' => $stockLines,
-            ]);
-
-            foreach ($prepared as $row) {
-                $row['item']->increment('received_quantity', $row['quantity']);
-            }
-            $this->refreshStatus($purchase);
-
-            // Accounting: Dr Inventory / Cr Accounts Payable, in the
-            // same transaction — a failed posting rolls back the receipt.
-            $this->posting->postPurchaseReceipt($receipt->fresh(), $actor);
-
-            AuditService::log('purchase.received', $purchase->tenant_id, $actor, Purchase::class, $purchase->id, null, [
-                'reference' => $purchase->reference, 'receipt_no' => $receipt->receipt_no, 'lines' => count($prepared),
-            ]);
-
-            return $receipt->fresh();
-        });
+            throw $e;
+        }
     }
 
     // ------------------------------------------------------------------
@@ -476,7 +494,12 @@ final class PurchaseService
             BranchAccess::assertCanAccessBranch($actor, (int) $data['branch_id']);
         }
 
-        return DB::transaction(function () use ($purchase, $actor, $data) {
+        // Three attempts: Laravel retries deadlock victims, and the
+        // in-transaction replay check below resolves the race on retry.
+        // A concurrent insert can still surface as a unique violation;
+        // the catch turns it into a replay of the winning payment.
+        try {
+            return DB::transaction(function () use ($purchase, $actor, $data) {
             if (! empty($data['idempotency_key'])) {
                 $existing = PurchasePayment::where('tenant_id', $purchase->tenant_id)
                     ->where('idempotency_key', $data['idempotency_key'])->first();
@@ -520,7 +543,18 @@ final class PurchaseService
             ]);
 
             return $payment;
-        });
+            }, 3);
+        } catch (UniqueConstraintViolationException $e) {
+            if (! empty($data['idempotency_key'])) {
+                $existing = PurchasePayment::where('tenant_id', $purchase->tenant_id)
+                    ->where('idempotency_key', $data['idempotency_key'])->first();
+                if ($existing) {
+                    return $existing;
+                }
+            }
+
+            throw $e;
+        }
     }
 
     // ------------------------------------------------------------------

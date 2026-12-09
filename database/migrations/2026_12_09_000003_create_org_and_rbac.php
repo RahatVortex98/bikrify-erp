@@ -103,8 +103,10 @@ return new class extends Migration
         Schema::dropIfExists('roles');
         Schema::dropIfExists('permissions');
         Schema::table('users', function (Blueprint $table): void {
-            $table->dropIndex(['tenant_id', 'email']);
+            // Drop the foreign key before its supporting index: MySQL
+            // refuses to drop an index needed by an FK constraint.
             $table->dropForeign(['tenant_id']);
+            $table->dropIndex(['tenant_id', 'email']);
             $table->dropColumn(['tenant_id', 'is_platform_admin', 'role', 'phone', 'status']);
         });
     }

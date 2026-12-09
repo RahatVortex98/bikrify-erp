@@ -7,6 +7,7 @@
 <div><label class="text-sm font-medium">Email</label><input required type="email" name="email" value="{{ old('email') }}" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"></div>
 <div><label class="text-sm font-medium">Password</label><input required type="password" name="password" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"></div>
 <label class="flex items-center gap-2 text-sm"><input type="checkbox" name="remember"> Remember me</label>
+<p class="text-sm"><a class="font-semibold text-[#0F1E3A]" href="{{ route('password.request') }}">Forgot your password?</a></p>
 <button class="w-full rounded-lg bg-[#0F1E3A] px-4 py-2.5 font-semibold text-white">Log in</button>
 </form>
 <p class="mt-4 text-center text-sm text-slate-500">New to Bikrify? <a class="font-semibold text-[#0F1E3A]" href="{{ route('register') }}">Create a workspace</a></p>

@@ -146,7 +146,7 @@ return new class extends Migration
             $table->string('idempotency_key')->nullable();
             $table->timestamps();
             $table->unique(['tenant_id', 'idempotency_key']);
-            $table->index(['tenant_id', 'cash_bank_account_id', 'transaction_date']);
+            $table->index(['tenant_id', 'cash_bank_account_id', 'transaction_date'], 'cbt_account_date_idx');
         });
 
         Schema::create('bank_reconciliations', function (Blueprint $table): void {
@@ -176,8 +176,8 @@ return new class extends Migration
         Schema::create('expenses', function (Blueprint $table): void {
             $table->id();
             $table->foreignId('tenant_id')->constrained()->cascadeOnDelete();
-            $table->foreignId('branch_id')->constrained()->nullOnDelete();
-            $table->foreignId('expense_category_id')->constrained()->nullOnDelete();
+            $table->foreignId('branch_id')->nullable()->constrained()->nullOnDelete();
+            $table->foreignId('expense_category_id')->nullable()->constrained()->nullOnDelete();
             $table->foreignId('cash_bank_account_id')->nullable()->constrained()->nullOnDelete();
             $table->foreignId('supplier_id')->nullable()->constrained()->nullOnDelete();
             $table->string('title');
