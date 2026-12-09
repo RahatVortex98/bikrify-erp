@@ -6,9 +6,10 @@ Multi-tenant, multi-industry ERP SaaS for Bangladesh (BDT, Asia/Dhaka, English/B
 One shared codebase; each customer is an isolated tenant. Bikrify owns the platform
 and manages subscriptions; customers buy access, not separate copies.
 
-> **Status: Phase 5 complete (sales management & point of sale).** Phases 6–9 are tracked in
-> `DEVELOPMENT_LOG.md`. Accounting, HR/payroll, pharmacy workflows
-> and manufacturing are **not yet built** — nothing unfinished is presented as complete.
+> **Status: Phase 6 complete (accounting & financial management).** Phases 7–9 are tracked in
+> `DEVELOPMENT_LOG.md`. HR/payroll, pharmacy depth and manufacturing are **not yet built** —
+> nothing unfinished is presented as complete. Live MySQL 8 verification is still outstanding
+> (local dev uses SQLite; see `docs/PRODUCTION.md`).
 
 ## Stack (as specified — Laravel 13 NOT used)
 
@@ -27,7 +28,7 @@ composer install
 npm install && npm run build
 cp .env.example .env && php artisan key:generate
 php artisan migrate --force
-php artisan db:seed --force   # 8 industry profiles, 22 modules, 21 features, 4 packages
+php artisan db:seed --force   # 8 industry profiles, 22 modules, 21 features, 4 packages, 20 permissions
 php artisan bikrify:create-super-admin --email=you@example.com
 php artisan serve
 ```
@@ -55,20 +56,20 @@ or log in as Super Admin at `/admin/dashboard`.
 
 ```bash
 php artisan test
-# 16 tests: registration, tenant isolation, entitlements, subscription
-# lifecycle (grace/expiry, data preserved), payment approval, usage limits.
+# 194 tests (781 assertions): tenancy, entitlements, subscriptions, catalog,
+# inventory, purchases, sales/POS, and accounting (engine, integrations,
+# reports, security). See docs/VERIFICATION_PHASE6.md for Phase 6 evidence.
 ```
 
 ## Development phases
 
-1. ✅ Architecture & foundation (this build)
+1. ✅ Architecture & foundation
 2. ✅ SaaS platform: package editor, custom agreements, onboarding wizard, billing history
-3. Shared retail: products, POS, sales, inventory, purchases, expenses, reports
-4. Retail profiles: grocery, clothing, electronics, cosmetics
-5. Pharmacy: batches, expiry, FEFO, prescriptions, pharmacy POS/reports
-6. SME & wholesale: branches, transfers, wholesale pricing, credit
-7. Accounting (double-entry) & HR/payroll, approvals
-8. Manufacturing: BOM, production, quality, costing, maintenance
-9. Production launch: security review, performance, backups, deployment
+3. ✅ Product catalog & inventory ledger (FEFO, batches, serials, reservations)
+4. ✅ Purchase & supplier management (goods receipt, returns, payments)
+5. ✅ Sales management & point of sale (invoices, split payments, returns, registers)
+6. ✅ Accounting & financial management (double-entry GL, automatic posting, AR/AP, cash & bank, expenses, financial reports) — see `docs/ACCOUNTING.md`
+7. HR/payroll, pharmacy depth, or manufacturing — scope defined by the founder at authorization
+8. Production launch: security review, performance, backups, deployment (incl. live MySQL 8 verification)
 
 No legal, VAT or pharmacy compliance is claimed without professional review.

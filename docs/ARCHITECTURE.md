@@ -197,3 +197,32 @@ Branch authorization, tenant isolation, entitlement checks
 (`pos.discount`, `pos.partial_payment`, `pos.returns`) and idempotency
 are enforced in the services and tested. See DEVELOPMENT_LOG.md and
 docs/VERIFICATION_PHASE5.md.
+
+## 14. What Phase 6 delivered
+
+Double-entry accounting and financial management. `AccountingService`
+owns the 32-account default chart, mappings (branch overrides over the
+default), fiscal years with monthly periods and locking, and opening
+balances. `JournalService` is the posting engine: drafts, balanced posting
+(bcmath, ≥2 lines, positive amounts, period-open check), reversal entries,
+idempotent `postOnce`, and posted/reversed-aware balances. Posted entries
+are immutable at the service layer. `AccountingPostingService` posts
+automatically — inside the same transaction as the operational change —
+for purchase receipts, supplier payments, purchase returns, sales
+(incl. COGS from cost snapshots), customer payments, cancellations,
+sale returns, expenses, cash/bank transactions, and register closing
+differences; it is a no-op when the tenant's accounting module is
+disabled, preserving Basic/SME behavior. `ExpenseService` (draft →
+approved → accrued/paid, private attachments, accrual-then-pay clearing
+journal) and `CashBankService` (child GL accounts, vouchers, transfers,
+advances, reconciliation) complete the operational side.
+`FinancialReportService` builds trial balance, ledger, P&L, balance sheet
+(Assets = Liabilities + Equity), cash flow, AR/AP aging, statements,
+cash/bank books, journal register, and branch reports from posted lines
+only, with CSV export for the main reports. Eight accounting permissions
+were seeded (20 total). Livewire pages cover dashboard, chart of accounts,
+journals, ledger, reports, cash & bank, receivables, payables, expenses,
+and settings; routes are entitlement-gated (`entitled:module,accounting`,
+expenses under `entitled:module,expenses`). See `docs/ACCOUNTING.md` and
+`docs/VERIFICATION_PHASE6.md`. Live MySQL 8 verification remains
+outstanding; local verification used SQLite.

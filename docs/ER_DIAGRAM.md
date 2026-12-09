@@ -118,6 +118,28 @@ erDiagram
   on units; `UNIQUE(tenant_id, reference)` on transfers/adjustments/counts.
 - `UNIQUE(tenant_id, email)` on users/customers/suppliers where applicable; platform users (`tenant_id NULL`) unique on email globally.
 - `UNIQUE(tenant_id, code)` on suppliers (case-insensitive enforced in `SupplierService`); `UNIQUE(tenant_id, reference)` on purchases; `UNIQUE(tenant_id, receipt_no)` / `UNIQUE(tenant_id, return_no)` / `UNIQUE(tenant_id, idempotency_key)` on receipts, returns and payments.
-- App-level: journal entries balanced (Phase 7); batch `expiry_date >= manufacturing_date` is enforced in `InventoryService::resolveBatch` on batch creation; serialized items unique active serial.
+- App-level: journal entries balanced (Phase 6, enforced in `JournalService` with bcmath); batch `expiry_date >= manufacturing_date` is enforced in `InventoryService::resolveBatch` on batch creation; serialized items unique active serial.
 - Indexes: `(tenant_id, created_at)` on transactions; `(tenant_id, product_id, warehouse_id)` on stock; `(tenant_id, expiry_date)` on batches (FEFO + expiry alerts).
 - Decimals: money `decimal(15,2)`, quantities `decimal(15,4)` in stock tables (Phase 1 shells used `decimal(15,3)` for `min_stock`), costs `decimal(15,4)` where unit-cost precision matters.
+
+## Phase 6 — Accounting entities
+
+- `accounts`: `UNIQUE(tenant_id, code)`; self-referencing `parent_id`
+  (nullOnDelete); type in asset/liability/equity/income/expense.
+- `fiscal_years` → `accounting_periods` (12 monthly periods per year,
+  status open/locked).
+- `journal_entries`: `UNIQUE(tenant_id, reference)`,
+  `UNIQUE(tenant_id, idempotency_key)`; `reversal_of_id` self-FK;
+  `source_type`/`source_id` polymorphic source (Sale, PurchaseReceipt,
+  PurchasePayment, PurchaseReturn, SaleReturn, Expense,
+  CashBankTransaction, RegisterSession, Customer, Supplier).
+- `journal_lines`: FKs to journal_entries (cascade), accounts, branches;
+  `customer_id`/`supplier_id` dimensions for AR/AP/advances.
+- `account_mappings`: `UNIQUE(tenant_id, key, branch_id)`; `branch_id = 0`
+  is the default mapping.
+- `cash_bank_accounts` → `cash_bank_transactions` (counterpart account
+  for transfers; `UNIQUE(tenant_id, idempotency_key)`);
+  `bank_reconciliations` per cash/bank account.
+- `expense_categories` → `expenses` (`UNIQUE(tenant_id, idempotency_key)`,
+  journal_entry FK, private attachment path).
+- `tax_rates`: configurable rate + GL account + effective dates.

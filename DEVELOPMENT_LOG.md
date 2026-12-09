@@ -400,6 +400,60 @@ functionality removed or weakened.
 - Reference sequences derive from the max row id under a lock; the
   unique per-tenant constraint is the final guard against a race.
 
-## Phases 6–9
+## Phase 6 — Accounting & Financial Management (2026-12-09)
+
+Double-entry engine, automatic posting, AR/AP, cash & bank, expenses,
+financial reports. See `docs/ACCOUNTING.md` and
+`docs/VERIFICATION_PHASE6.md`.
+
+Migration: `2026_12_09_000501_create_phase6_accounting.php` (accounts,
+fiscal_years, accounting_periods, journal_entries, journal_lines,
+account_mappings, cash_bank_accounts, cash_bank_transactions,
+bank_reconciliations, expense_categories, expenses, tax_rates).
+Verified up → rollback → up in the dev DB.
+
+Services: `AccountingService`, `JournalService`, `AccountingPostingService`,
+`ExpenseService`, `CashBankService`, `FinancialReportService`. Wiring:
+`TenantService` (chart init on registration), `PurchaseService`,
+`SaleService`, `RegisterService`, `CustomerService`, `SupplierService`
+— all postings inside the existing operational transactions, no-op when
+the accounting module is disabled. 8 accounting permissions seeded
+(20 total). Livewire: AccountingDashboard, ChartOfAccountsManager,
+JournalManager, LedgerManager, FinancialReportsManager,
+AccountingSettingsManager, ExpenseManager, CashBankManager,
+ReceivablesManager, PayablesManager; 12 routes + nav, CSV export and
+expense-attachment controllers.
+
+Bugs found and fixed during Phase 6 testing: `postedLinesQuery` excluded
+reversed entries, so balances went wrong after a reversal (now includes
+posted + reversed); accrued-then-paid expenses re-posted the same key
+and never cleared AP (now a separate `expense-pay:{id}` clearing
+journal); cash-flow opening double-counted when no start date was given;
+`CashBankService::nextChildCode` used SQLite-only `GLOB` (now portable
+PHP parsing); `JournalService::reverse` read an unguarded description
+key; `AccountingService::updateAccount` accepted unwhitelisted fields.
+
+### Known limitations (Phase 6 — honest)
+- Live MySQL 8 verification not yet done (SQLite only); true parallel
+  concurrency untested (idempotency keys, unique constraints, row locks).
+- No payment gateway; no bank/bKash/Nagad API; no NBR/Mushak/VAT/legal
+  or pharmacy compliance claimed. Tax rates are configurable only.
+- Accounting posts only for accounting-enabled tenants; Basic/SME
+  operational flows are unchanged and produce no GL entries.
+- AP aging/GL are goods-received based; the supplier operational ledger
+  is PO-total based — see `docs/ACCOUNTING.md` §7.
+- Balance sheet carries only the current fiscal year's profit to equity;
+  branch-filtered balance sheets may not balance (equity/opening lines
+  often have no branch). Group accounts can be posted to. Recurring
+  expenses are configuration only, never auto-generated.
+- Pre-Phase 6 tenants with existing accounts do not get default
+  cash/bank accounts, expense categories, or tax rate backfilled.
+
+### Test results
+- `php artisan test` — 194 passed, 781 assertions (150 Phase 1–5 tests
+  intact + 44 new Phase 6 tests: 25 engine, 20 integration; one
+  accrued-expense test added during fixes).
+
+## Phases 7–9
 Not started. Each phase gets its own log entry with files, migrations,
 commands, test results, limitations, next steps.
