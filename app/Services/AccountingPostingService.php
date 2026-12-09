@@ -598,6 +598,121 @@ final class AccountingPostingService
         }
     }
 
+    // ------------------------------------------------------------------
+    // Payroll (Phase 7)
+    //
+    // Approval: Dr Salary Expense / Cr Salary Payable.
+    //   Expense = gross earnings − all non-advance deductions (absence,
+    //   late and configured deductions reduce the amount earned).
+    //   Payable = net pay + advance recoveries (settled at payment).
+    // Payment:  Dr Salary Payable / Cr Cash-Bank (net) / Cr Employee
+    //   Advances (recoveries).
+    // Advance:  Dr Employee Advances / Cr Cash-Bank.
+    // Signed amounts (supplementary corrections) flip the side of the
+    // affected line so the entry stays balanced in every case.
+    // ------------------------------------------------------------------
+
+    /** One journal line for a possibly-signed amount. $debitNormal=true means a positive amount debits the account. */
+    private function signedLine(int $accountId, ?int $branchId, string $amount, string $description, bool $debitNormal): ?array
+    {
+        if (bccomp($amount, '0', 2) === 0) {
+            return null;
+        }
+        $positive = bccomp($amount, '0', 2) > 0;
+        $value = (float) ($positive ? $amount : bcmul($amount, '-1', 2));
+        $debit = $debitNormal === $positive;
+
+        return ['account_id' => $accountId, 'branch_id' => $branchId, 'debit' => $debit ? $value : 0, 'credit' => $debit ? 0 : $value, 'description' => $description];
+    }
+
+    public function postPayrollApproval(\App\Models\PayrollRun $run, User $actor): ?JournalEntry
+    {
+        $tenant = $run->tenant;
+        if (! $this->accountingEnabled($tenant)) {
+            return null;
+        }
+        $expense = bcsub($this->money($run->total_gross), $this->money($run->total_deductions), 2);
+        $recovery = $this->money($run->items()->sum('advance_recovery'));
+        $payable = bcadd($this->money($run->total_net), $recovery, 2);
+        if (bccomp($expense, '0', 2) === 0 && bccomp($payable, '0', 2) === 0) {
+            return null;
+        }
+        $expenseAccount = $this->accounting->mappingAccount($tenant, AccountMapping::SALARY_EXPENSE, $run->branch_id ?? 0);
+        $payableAccount = $this->accounting->mappingAccount($tenant, AccountMapping::SALARY_PAYABLE, $run->branch_id ?? 0);
+        $lines = array_values(array_filter([
+            $this->signedLine($expenseAccount->id, $run->branch_id, $expense, 'Payroll '.$run->month, true),
+            $this->signedLine($payableAccount->id, $run->branch_id, $payable, 'Payroll '.$run->month, false),
+        ]));
+        if (count($lines) < 2) {
+            return null;
+        }
+
+        return $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $run->branch_id, 'entry_date' => $run->period_end->toDateString(),
+            'type' => JournalEntry::PAYROLL, 'source_type' => \App\Models\PayrollRun::class, 'source_id' => $run->id,
+            'description' => 'Payroll approval '.$run->month, 'lines' => $lines,
+        ], 'payroll:'.$run->id.':approval');
+    }
+
+    public function postPayrollPayment(\App\Models\PayrollRun $run, User $actor): ?JournalEntry
+    {
+        $tenant = $run->tenant;
+        if (! $this->accountingEnabled($tenant)) {
+            return null;
+        }
+        if (! $run->cash_bank_account_id) {
+            return null;
+        }
+        $net = $this->money($run->total_net);
+        $recovery = $this->money($run->items()->sum('advance_recovery'));
+        $payable = bcadd($net, $recovery, 2);
+        if (bccomp($payable, '0', 2) === 0 && bccomp($net, '0', 2) === 0) {
+            return null;
+        }
+        $payableAccount = $this->accounting->mappingAccount($tenant, AccountMapping::SALARY_PAYABLE, $run->branch_id ?? 0);
+        $advancesAccount = $this->accounting->mappingAccount($tenant, AccountMapping::EMPLOYEE_ADVANCES, $run->branch_id ?? 0);
+        $lines = array_values(array_filter([
+            $this->signedLine($payableAccount->id, $run->branch_id, $payable, 'Payroll payment '.$run->month, true),
+            $this->signedLine($run->cashBankAccount->account_id, $run->branch_id, $net, 'Payroll payment '.$run->month, false),
+            $this->signedLine($advancesAccount->id, $run->branch_id, $recovery, 'Advance recovery '.$run->month, false),
+        ]));
+        if (count($lines) < 2) {
+            return null;
+        }
+
+        return $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $run->branch_id, 'entry_date' => now()->toDateString(),
+            'type' => JournalEntry::PAYROLL, 'source_type' => \App\Models\PayrollRun::class, 'source_id' => $run->id,
+            'description' => 'Payroll payment '.$run->month, 'lines' => $lines,
+        ], 'payroll:'.$run->id.':payment');
+    }
+
+    public function postSalaryAdvance(\App\Models\SalaryAdvance $advance, User $actor): ?JournalEntry
+    {
+        $tenant = $advance->tenant;
+        if (! $this->accountingEnabled($tenant)) {
+            return null;
+        }
+        if (! $advance->cash_bank_account_id) {
+            return null;
+        }
+        $amount = $this->money($advance->amount);
+        if (bccomp($amount, '0', 2) <= 0) {
+            return null;
+        }
+        $advancesAccount = $this->accounting->mappingAccount($tenant, AccountMapping::EMPLOYEE_ADVANCES, $advance->employee->branch_id);
+        $lines = [
+            ['account_id' => $advancesAccount->id, 'branch_id' => $advance->employee->branch_id, 'debit' => (float) $amount, 'credit' => 0, 'description' => 'Salary advance: '.$advance->employee->name],
+            ['account_id' => $advance->cashBankAccount->account_id, 'branch_id' => $advance->employee->branch_id, 'debit' => 0, 'credit' => (float) $amount, 'description' => 'Salary advance: '.$advance->employee->name],
+        ];
+
+        return $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $advance->employee->branch_id, 'entry_date' => $advance->advance_date->toDateString(),
+            'type' => JournalEntry::PAYROLL, 'source_type' => \App\Models\SalaryAdvance::class, 'source_id' => $advance->id,
+            'description' => 'Salary advance: '.$advance->employee->name, 'lines' => $lines,
+        ], 'salary-advance:'.$advance->id);
+    }
+
     public function cashBankAccountForMethod(Tenant $tenant, string $method, int $branchId = 0): CashBankAccount
     {
         $account = $this->moneyAccount($tenant, $method, $branchId);

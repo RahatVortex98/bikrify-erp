@@ -39,6 +39,7 @@ final class AccountingService
         ['1040', 'Inventory', Account::ASSET, 'debit', '1000', AccountMapping::INVENTORY],
         ['1050', 'Fixed Assets', Account::ASSET, 'debit', '1000', null],
         ['1060', 'Other Current Assets', Account::ASSET, 'debit', '1000', null],
+        ['1070', 'Employee Advances', Account::ASSET, 'debit', '1000', AccountMapping::EMPLOYEE_ADVANCES],
         ['2000', 'Liabilities', Account::LIABILITY, 'credit', null, null],
         ['2010', 'Accounts Payable', Account::LIABILITY, 'credit', '2000', AccountMapping::ACCOUNTS_PAYABLE],
         ['2020', 'Customer Advances', Account::LIABILITY, 'credit', '2000', AccountMapping::CUSTOMER_ADVANCES],
@@ -46,6 +47,7 @@ final class AccountingService
         ['2040', 'Loans Payable', Account::LIABILITY, 'credit', '2000', null],
         ['2050', 'VAT / Tax Payable', Account::LIABILITY, 'credit', '2000', AccountMapping::VAT_PAYABLE],
         ['2060', 'Other Liabilities', Account::LIABILITY, 'credit', '2000', null],
+        ['2070', 'Salaries Payable', Account::LIABILITY, 'credit', '2000', AccountMapping::SALARY_PAYABLE],
         ['3000', 'Equity', Account::EQUITY, 'credit', null, null],
         ['3010', 'Owner Capital', Account::EQUITY, 'credit', '3000', null],
         ['3020', 'Retained Earnings', Account::EQUITY, 'credit', '3000', AccountMapping::RETAINED_EARNINGS],
@@ -83,6 +85,9 @@ final class AccountingService
         AccountMapping::CASH_SHORTAGE_EXPENSE => '5090',
         AccountMapping::CASH_OVERAGE_INCOME => '4030',
         AccountMapping::OPENING_BALANCE_EQUITY => '3020',
+        AccountMapping::SALARY_EXPENSE => '5030',
+        AccountMapping::SALARY_PAYABLE => '2070',
+        AccountMapping::EMPLOYEE_ADVANCES => '1070',
     ];
 
     // ------------------------------------------------------------------

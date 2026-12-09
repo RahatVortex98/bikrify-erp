@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\SubscriptionAdminController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\BillingController;
+use App\Http\Controllers\HrAccessController;
 use App\Http\Controllers\InvitationAcceptController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\ProductExportController;
@@ -135,6 +136,17 @@ Route::middleware(['auth', 'tenant', 'verified', 'subscription.usable'])->prefix
         Route::get('/accounting/settings', fn () => view('app.accounting-settings'))->name('accounting.settings');
         Route::get('/accounting/export', [AccountingExportController::class, 'export'])->name('accounting.export');
         Route::get('/accounting/expenses/{expense}/attachment', [AccountingExportController::class, 'expenseAttachment'])->name('accounting.expense-attachment');
+    });
+    Route::middleware('entitled:module,hr')->group(function (): void {
+        Route::get('/hr', fn () => view('app.hr'))->name('hr');
+        Route::get('/hr/employees', fn () => view('app.hr-employees'))->name('hr.employees');
+        Route::get('/hr/attendance', fn () => view('app.hr-attendance'))->name('hr.attendance');
+        Route::get('/hr/leave', fn () => view('app.hr-leave'))->name('hr.leave');
+        Route::get('/hr/payroll', fn () => view('app.hr-payroll'))->name('hr.payroll');
+        Route::get('/hr/advances', fn () => view('app.hr-advances'))->name('hr.advances');
+        Route::get('/hr/settings', fn () => view('app.hr-settings'))->name('hr.settings');
+        Route::get('/hr/payslips/{item}', [HrAccessController::class, 'payslip'])->name('hr.payslip');
+        Route::get('/hr/documents/{document}', [HrAccessController::class, 'document'])->name('hr.document');
     });
 });
 

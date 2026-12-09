@@ -76,8 +76,10 @@ class AccountingEngineTest extends TestCase
     {
         [$tenant, $owner, $branch] = $this->setupTenant();
 
-        $this->assertSame(32, Account::where('tenant_id', $tenant->id)->count());
-        $this->assertSame(16, \App\Models\AccountMapping::where('tenant_id', $tenant->id)->count());
+        // 34 default accounts (32 from Phase 6 + Employee Advances 1070
+        // and Salaries Payable 2070 from Phase 7) and 19 mappings.
+        $this->assertSame(34, Account::where('tenant_id', $tenant->id)->count());
+        $this->assertSame(19, \App\Models\AccountMapping::where('tenant_id', $tenant->id)->count());
         $this->assertSame(12, \App\Models\AccountingPeriod::where('tenant_id', $tenant->id)->count());
         $this->assertNotNull(\App\Models\FiscalYear::where('tenant_id', $tenant->id)->first());
         $this->assertSame(2, \App\Models\CashBankAccount::where('tenant_id', $tenant->id)->count());

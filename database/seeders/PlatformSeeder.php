@@ -132,6 +132,8 @@ class PlatformSeeder extends Seeder
             ['key' => 'accounting.bank.manage', 'name' => 'Manage cash and bank', 'module_key' => 'accounting'],
             ['key' => 'accounting.periods.manage', 'name' => 'Manage accounting periods', 'module_key' => 'accounting'],
             ['key' => 'hr.view', 'name' => 'View HR', 'module_key' => 'hr'],
+            ['key' => 'hr.manage', 'name' => 'Manage HR records', 'module_key' => 'hr'],
+            ['key' => 'hr.payroll', 'name' => 'Run and pay payroll', 'module_key' => 'hr'],
             ['key' => 'pharmacy.manage', 'name' => 'Manage pharmacy', 'module_key' => 'pharmacy'],
             ['key' => 'settings.manage', 'name' => 'Manage settings', 'module_key' => 'settings'],
         ];

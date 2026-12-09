@@ -26,6 +26,9 @@ class AccountMapping extends Model
     public const CASH_SHORTAGE_EXPENSE = 'cash_shortage_expense';
     public const CASH_OVERAGE_INCOME = 'cash_overage_income';
     public const OPENING_BALANCE_EQUITY = 'opening_balance_equity';
+    public const SALARY_EXPENSE = 'salary_expense';
+    public const SALARY_PAYABLE = 'salary_payable';
+    public const EMPLOYEE_ADVANCES = 'employee_advances';
 
     public const KEYS = [
         self::CASH, self::BANK, self::ACCOUNTS_RECEIVABLE, self::INVENTORY,
@@ -33,6 +36,7 @@ class AccountMapping extends Model
         self::VAT_PAYABLE, self::RETAINED_EARNINGS, self::SALES_REVENUE,
         self::SALES_RETURN, self::OTHER_INCOME, self::COGS,
         self::CASH_SHORTAGE_EXPENSE, self::CASH_OVERAGE_INCOME, self::OPENING_BALANCE_EQUITY,
+        self::SALARY_EXPENSE, self::SALARY_PAYABLE, self::EMPLOYEE_ADVANCES,
     ];
 
     protected $fillable = ['tenant_id', 'key', 'account_id', 'branch_id'];

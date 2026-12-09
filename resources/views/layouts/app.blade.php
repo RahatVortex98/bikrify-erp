@@ -71,6 +71,14 @@
                 <a href="{{ route('app.accounting.payables') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Payables</a>
                 <a href="{{ route('app.accounting.settings') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Accounting Settings</a>
             @endif
+            @if($ent && $ent->moduleEnabled($navTenant, 'hr'))
+                <a href="{{ route('app.hr') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">HR &amp; Payroll</a>
+                <a href="{{ route('app.hr.employees') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Employees</a>
+                <a href="{{ route('app.hr.attendance') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Attendance</a>
+                <a href="{{ route('app.hr.leave') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Leave</a>
+                <a href="{{ route('app.hr.payroll') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Payroll</a>
+                <a href="{{ route('app.hr.advances') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Salary Advances</a>
+            @endif
             <a href="{{ route('app.onboarding') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Onboarding</a>
             <a href="{{ route('app.settings') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Business Settings</a>
             <a href="{{ route('app.billing.history') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Billing History</a>
