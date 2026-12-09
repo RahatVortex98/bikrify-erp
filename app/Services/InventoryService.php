@@ -113,6 +113,7 @@ final class InventoryService
             'cost_price' => $line['unit_cost'] ?? 0,
             'notes' => $line['batch_notes'] ?? null,
             'manufacturer' => $line['manufacturer'] ?? $product->manufacturer ?? null,
+            'status' => in_array($line['batch_status'] ?? null, [Batch::ACTIVE, Batch::QUARANTINED, Batch::RECALLED], true) ? $line['batch_status'] : Batch::ACTIVE,
         ]);
 
         return $batch->id;
@@ -129,17 +130,18 @@ final class InventoryService
         if (! $batch) {
             return;
         }
-        // Write-offs and reconciliations may remove expired stock; sales and
-        // transfers may never move it as usable stock.
-        if (in_array($movementType, [StockMovement::SALE_OUT, StockMovement::TRANSFER_OUT], true)) {
+        // Write-offs and reconciliations may remove expired stock; sales,
+        // transfers and production issues may never move it as usable stock.
+        if (in_array($movementType, [StockMovement::SALE_OUT, StockMovement::TRANSFER_OUT, StockMovement::PRODUCTION_OUT], true)) {
+            $verb = $movementType === StockMovement::PRODUCTION_OUT ? 'issued to production' : 'sold or transferred';
             if ($batch->isExpired()) {
-                throw ValidationException::withMessages(['batch' => "Batch {$batch->batch_number} expired on {$batch->expiry_date->toDateString()} and cannot be sold or transferred."]);
+                throw ValidationException::withMessages(['batch' => "Batch {$batch->batch_number} expired on {$batch->expiry_date->toDateString()} and cannot be {$verb}."]);
             }
             if ($batch->status === Batch::QUARANTINED) {
-                throw ValidationException::withMessages(['batch' => "Batch {$batch->batch_number} is quarantined and cannot be sold or transferred."]);
+                throw ValidationException::withMessages(['batch' => "Batch {$batch->batch_number} is quarantined and cannot be {$verb}."]);
             }
             if ($batch->status === Batch::RECALLED) {
-                throw ValidationException::withMessages(['batch' => "Batch {$batch->batch_number} has been recalled and cannot be sold or transferred."]);
+                throw ValidationException::withMessages(['batch' => "Batch {$batch->batch_number} has been recalled and cannot be {$verb}."]);
             }
         }
     }
@@ -257,7 +259,7 @@ final class InventoryService
         BranchAccess::assertCanAccessBranch($actor, (int) $payload['branch_id']);
         BranchAccess::assertCanAccessWarehouse($actor, (int) $payload['warehouse_id']);
         $type = $payload['movement_type'] ?? StockMovement::PURCHASE_IN;
-        if (! in_array($type, [StockMovement::PURCHASE_IN, StockMovement::RETURN_IN], true)) {
+        if (! in_array($type, [StockMovement::PURCHASE_IN, StockMovement::RETURN_IN, StockMovement::PRODUCTION_IN, StockMovement::PRODUCTION_RETURN], true)) {
             $type = StockMovement::PURCHASE_IN;
         }
 
@@ -299,7 +301,7 @@ final class InventoryService
         BranchAccess::assertCanAccessBranch($actor, (int) $payload['branch_id']);
         BranchAccess::assertCanAccessWarehouse($actor, (int) $payload['warehouse_id']);
         $type = $payload['movement_type'] ?? StockMovement::SALE_OUT;
-        if (! in_array($type, [StockMovement::SALE_OUT, StockMovement::DAMAGE_OUT, StockMovement::RETURN_OUT], true)) {
+        if (! in_array($type, [StockMovement::SALE_OUT, StockMovement::DAMAGE_OUT, StockMovement::RETURN_OUT, StockMovement::PRODUCTION_OUT], true)) {
             $type = StockMovement::SALE_OUT;
         }
         $allowNegative = (bool) ($payload['allow_negative_stock'] ?? false);
@@ -395,7 +397,11 @@ final class InventoryService
         if ($explicitBatch) {
             $batchId = $this->resolveBatch($tenant, $product, $variantId, $line);
             $batch = $this->batch($batchId);
-            $this->assertBatchUsable($batch, $type);
+            // Authorized corrections may remove quarantined/expired stock
+            // from the ledger (write-off semantics); ordinary issues may not.
+            if (empty($payload['allow_blocked_batch'])) {
+                $this->assertBatchUsable($batch, $type);
+            }
             $allocations = [['batch_id' => $batchId, 'quantity' => $quantity, 'unit_cost' => null]];
         } elseif ($product->track_batch) {
             $allocations = $this->fefoAllocations($tenant, $branchId, $warehouseId, $product, $variantId, $quantity);

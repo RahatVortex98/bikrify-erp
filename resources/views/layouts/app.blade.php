@@ -88,6 +88,14 @@
                 <a href="{{ route('app.pharmacy.recalls') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Recalls</a>
                 <a href="{{ route('app.pharmacy.reports') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Pharmacy Reports</a>
             @endif
+            @if($ent && $ent->moduleEnabled($navTenant, 'production'))
+                <a href="{{ route('app.manufacturing') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Manufacturing</a>
+                <a href="{{ route('app.manufacturing.boms') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Bills of Materials</a>
+                <a href="{{ route('app.manufacturing.plans') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Production Plans</a>
+                <a href="{{ route('app.manufacturing.orders') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Production Orders</a>
+                <a href="{{ route('app.manufacturing.quality') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Quality &amp; Rework</a>
+                <a href="{{ route('app.manufacturing.reports') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Manufacturing Reports</a>
+            @endif
             <a href="{{ route('app.onboarding') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Onboarding</a>
             <a href="{{ route('app.settings') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Business Settings</a>
             <a href="{{ route('app.billing.history') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Billing History</a>

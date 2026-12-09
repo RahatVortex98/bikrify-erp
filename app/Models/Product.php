@@ -19,7 +19,7 @@ class Product extends Model
     protected $fillable = [
         'tenant_id', 'name', 'sku', 'barcode', 'description', 'category_id',
         'brand', 'brand_id', 'unit', 'unit_id', 'purchase_price', 'selling_price',
-        'wholesale_price', 'tax_percent', 'product_type', 'status', 'min_stock',
+        'wholesale_price', 'tax_percent', 'product_type', 'manufacturing_type', 'status', 'min_stock',
         'reorder_level', 'attributes', 'image_path', 'is_perishable',
         'weight_based', 'track_batch', 'track_serial', 'warranty_months',
         'manufacturer', 'generic_name', 'strength', 'dosage_form',

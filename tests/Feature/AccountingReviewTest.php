@@ -588,7 +588,7 @@ class AccountingReviewTest extends TestCase
         $this->assertSame(2, $first['cash_bank_accounts']);
         $this->assertSame(7, $first['expense_categories']);
         $this->assertSame(1, $first['tax_rates']);
-        $this->assertSame(34 + 1, Account::where('tenant_id', $tenant->id)->count()); // 34 defaults + 1 custom
+        $this->assertSame(36 + 1, Account::where('tenant_id', $tenant->id)->count()); // 36 defaults + 1 custom
         $this->assertSame('Custom Till', $custom->fresh()->name);
         $this->assertSame($this->account($tenant, '1020')->id, \App\Models\AccountMapping::where('tenant_id', $tenant->id)->where('key', 'cash')->where('branch_id', 0)->first()->account_id);
         $this->assertSame('100.00', $this->glBalance($tenant, '1010'));
@@ -597,7 +597,7 @@ class AccountingReviewTest extends TestCase
         // Second run creates nothing.
         $second = $svc->initializeAccounting($tenant, $owner);
         $this->assertSame(['accounts' => 0, 'cash_bank_accounts' => 0, 'expense_categories' => 0, 'tax_rates' => 0], $second);
-        $this->assertSame(34 + 1, Account::where('tenant_id', $tenant->id)->count());
+        $this->assertSame(36 + 1, Account::where('tenant_id', $tenant->id)->count());
         $this->assertTrue(AuditLog::where('tenant_id', $tenant->id)->where('action', 'accounting.initialized')->exists());
     }
 

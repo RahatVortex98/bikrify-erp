@@ -28,9 +28,12 @@ class StockMovement extends Model
     public const RETURN_IN = 'return_in';
     public const RETURN_OUT = 'return_out';
     public const DAMAGE_OUT = 'damage_out';
+    public const PRODUCTION_IN = 'production_in';
+    public const PRODUCTION_OUT = 'production_out';
+    public const PRODUCTION_RETURN = 'production_return';
 
-    public const IN_TYPES = [self::OPENING, self::PURCHASE_IN, self::TRANSFER_IN, self::ADJUSTMENT_IN, self::COUNT_IN, self::RETURN_IN];
-    public const OUT_TYPES = [self::SALE_OUT, self::TRANSFER_OUT, self::ADJUSTMENT_OUT, self::COUNT_OUT, self::DAMAGE_OUT, self::RETURN_OUT];
+    public const IN_TYPES = [self::OPENING, self::PURCHASE_IN, self::TRANSFER_IN, self::ADJUSTMENT_IN, self::COUNT_IN, self::RETURN_IN, self::PRODUCTION_IN, self::PRODUCTION_RETURN];
+    public const OUT_TYPES = [self::SALE_OUT, self::TRANSFER_OUT, self::ADJUSTMENT_OUT, self::COUNT_OUT, self::DAMAGE_OUT, self::RETURN_OUT, self::PRODUCTION_OUT];
 
     protected $fillable = [
         'tenant_id', 'branch_id', 'warehouse_id', 'product_id', 'variant_id',

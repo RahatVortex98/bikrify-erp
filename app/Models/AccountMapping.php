@@ -29,6 +29,9 @@ class AccountMapping extends Model
     public const SALARY_EXPENSE = 'salary_expense';
     public const SALARY_PAYABLE = 'salary_payable';
     public const EMPLOYEE_ADVANCES = 'employee_advances';
+    public const WORK_IN_PROGRESS = 'work_in_progress';
+    public const FINISHED_GOODS = 'finished_goods';
+    public const SCRAP_LOSS = 'scrap_loss';
 
     public const KEYS = [
         self::CASH, self::BANK, self::ACCOUNTS_RECEIVABLE, self::INVENTORY,
@@ -37,6 +40,7 @@ class AccountMapping extends Model
         self::SALES_RETURN, self::OTHER_INCOME, self::COGS,
         self::CASH_SHORTAGE_EXPENSE, self::CASH_OVERAGE_INCOME, self::OPENING_BALANCE_EQUITY,
         self::SALARY_EXPENSE, self::SALARY_PAYABLE, self::EMPLOYEE_ADVANCES,
+        self::WORK_IN_PROGRESS, self::FINISHED_GOODS, self::SCRAP_LOSS,
     ];
 
     protected $fillable = ['tenant_id', 'key', 'account_id', 'branch_id'];

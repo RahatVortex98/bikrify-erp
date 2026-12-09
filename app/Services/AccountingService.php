@@ -40,6 +40,7 @@ final class AccountingService
         ['1050', 'Fixed Assets', Account::ASSET, 'debit', '1000', null],
         ['1060', 'Other Current Assets', Account::ASSET, 'debit', '1000', null],
         ['1070', 'Employee Advances', Account::ASSET, 'debit', '1000', AccountMapping::EMPLOYEE_ADVANCES],
+        ['1080', 'Work in Progress', Account::ASSET, 'debit', '1000', AccountMapping::WORK_IN_PROGRESS],
         ['2000', 'Liabilities', Account::LIABILITY, 'credit', null, null],
         ['2010', 'Accounts Payable', Account::LIABILITY, 'credit', '2000', AccountMapping::ACCOUNTS_PAYABLE],
         ['2020', 'Customer Advances', Account::LIABILITY, 'credit', '2000', AccountMapping::CUSTOMER_ADVANCES],
@@ -66,6 +67,7 @@ final class AccountingService
         ['5070', 'Office Expenses', Account::EXPENSE, 'debit', '5000', null],
         ['5080', 'Purchase-related Expenses', Account::EXPENSE, 'debit', '5000', null],
         ['5090', 'Other Expenses', Account::EXPENSE, 'debit', '5000', null],
+        ['5095', 'Scrap & Wastage Loss', Account::EXPENSE, 'debit', '5000', AccountMapping::SCRAP_LOSS],
     ];
 
     public const MAPPING_DEFAULTS = [
@@ -88,6 +90,9 @@ final class AccountingService
         AccountMapping::SALARY_EXPENSE => '5030',
         AccountMapping::SALARY_PAYABLE => '2070',
         AccountMapping::EMPLOYEE_ADVANCES => '1070',
+        AccountMapping::WORK_IN_PROGRESS => '1080',
+        AccountMapping::FINISHED_GOODS => '1040',
+        AccountMapping::SCRAP_LOSS => '5095',
     ];
 
     // ------------------------------------------------------------------

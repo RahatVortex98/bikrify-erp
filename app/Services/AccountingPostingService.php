@@ -4,6 +4,11 @@ namespace App\Services;
 
 use App\Models\AccountMapping;
 use App\Models\CashBankAccount;
+use App\Models\MaterialIssue;
+use App\Models\ProductionCompletion;
+use App\Models\ProductionCost;
+use App\Models\ProductionOrder;
+use App\Models\ScrapRecord;
 use App\Models\Expense;
 use App\Models\JournalEntry;
 use App\Models\Purchase;
@@ -427,6 +432,145 @@ final class AccountingPostingService
         }
 
         return $total;
+    }
+
+    // ------------------------------------------------------------------
+    // Manufacturing (Phase 9). No-op when accounting is disabled.
+    // Estimates are never posted: only actual, source-backed costs
+    // reach the ledger. All postings are idempotent by source id.
+    // ------------------------------------------------------------------
+
+    /** Material issue: Dr Work in Progress / Cr Inventory at ledger cost. */
+    public function postMaterialConsumption(MaterialIssue $issue, string $value, User $actor): void
+    {
+        $tenant = $issue->tenant;
+        if (! $this->accountingEnabled($tenant) || bccomp($value, '0', 2) <= 0) {
+            return;
+        }
+        $order = $issue->order;
+        $wip = $this->accounting->mappingAccount($tenant, AccountMapping::WORK_IN_PROGRESS, $order->branch_id);
+        $inv = $this->accounting->mappingAccount($tenant, AccountMapping::INVENTORY, $order->branch_id);
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $order->branch_id, 'entry_date' => $issue->issue_date->toDateString(),
+            'type' => JournalEntry::PRODUCTION, 'source_type' => MaterialIssue::class, 'source_id' => $issue->id,
+            'description' => 'Material consumption: '.$order->reference,
+            'lines' => [
+                ['account_id' => $wip->id, 'branch_id' => $order->branch_id, 'debit' => (float) $value, 'credit' => 0, 'description' => 'Issue '.$issue->reference],
+                ['account_id' => $inv->id, 'branch_id' => $order->branch_id, 'debit' => 0, 'credit' => (float) $value, 'description' => 'Issue '.$issue->reference],
+            ],
+        ], 'production-issue:'.$issue->id);
+    }
+
+    /** Material return to stock: Dr Inventory / Cr Work in Progress. */
+    public function postMaterialReturn(MaterialIssue $issue, string $value, User $actor): void
+    {
+        $tenant = $issue->tenant;
+        if (! $this->accountingEnabled($tenant) || bccomp($value, '0', 2) <= 0) {
+            return;
+        }
+        $order = $issue->order;
+        $wip = $this->accounting->mappingAccount($tenant, AccountMapping::WORK_IN_PROGRESS, $order->branch_id);
+        $inv = $this->accounting->mappingAccount($tenant, AccountMapping::INVENTORY, $order->branch_id);
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $order->branch_id, 'entry_date' => $issue->issue_date->toDateString(),
+            'type' => JournalEntry::PRODUCTION, 'source_type' => MaterialIssue::class, 'source_id' => $issue->id,
+            'description' => 'Material return: '.$order->reference,
+            'lines' => [
+                ['account_id' => $inv->id, 'branch_id' => $order->branch_id, 'debit' => (float) $value, 'credit' => 0, 'description' => 'Return '.$issue->reference],
+                ['account_id' => $wip->id, 'branch_id' => $order->branch_id, 'debit' => 0, 'credit' => (float) $value, 'description' => 'Return '.$issue->reference],
+            ],
+        ], 'production-return:'.$issue->id);
+    }
+
+    /** Finished-goods receipt: Dr Inventory (finished goods) / Cr Work in Progress. */
+    public function postFinishedGoods(ProductionCompletion $completion, string $value, User $actor): void
+    {
+        $tenant = $completion->tenant;
+        if (! $this->accountingEnabled($tenant) || bccomp($value, '0', 2) <= 0) {
+            return;
+        }
+        $order = $completion->order;
+        $fg = $this->accounting->mappingAccount($tenant, AccountMapping::FINISHED_GOODS, $order->branch_id);
+        $wip = $this->accounting->mappingAccount($tenant, AccountMapping::WORK_IN_PROGRESS, $order->branch_id);
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $order->branch_id, 'entry_date' => $completion->completed_at->toDateString(),
+            'type' => JournalEntry::PRODUCTION, 'source_type' => ProductionCompletion::class, 'source_id' => $completion->id,
+            'description' => 'Finished goods: '.$order->reference,
+            'lines' => [
+                ['account_id' => $fg->id, 'branch_id' => $order->branch_id, 'debit' => (float) $value, 'credit' => 0, 'description' => 'Completion '.$completion->id],
+                ['account_id' => $wip->id, 'branch_id' => $order->branch_id, 'debit' => 0, 'credit' => (float) $value, 'description' => 'Completion '.$completion->id],
+            ],
+        ], 'production-completion:'.$completion->id);
+    }
+
+    /** Scrap / rejected output: Dr Scrap & Wastage Loss / Cr Work in Progress. */
+    public function postScrap(ScrapRecord $scrap, User $actor): void
+    {
+        $tenant = $scrap->tenant;
+        if (! $this->accountingEnabled($tenant) || bccomp((string) $scrap->cost_amount, '0', 2) <= 0) {
+            return;
+        }
+        $order = $scrap->order;
+        $branchId = $order?->branch_id ?? 0;
+        $loss = $this->accounting->mappingAccount($tenant, AccountMapping::SCRAP_LOSS, $branchId);
+        $wip = $this->accounting->mappingAccount($tenant, AccountMapping::WORK_IN_PROGRESS, $branchId);
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $branchId, 'entry_date' => $scrap->recorded_at->toDateString(),
+            'type' => JournalEntry::PRODUCTION, 'source_type' => ScrapRecord::class, 'source_id' => $scrap->id,
+            'description' => 'Scrap: '.$scrap->reason,
+            'lines' => [
+                ['account_id' => $loss->id, 'branch_id' => $branchId, 'debit' => (float) $scrap->cost_amount, 'credit' => 0, 'description' => 'Scrap '.$scrap->id],
+                ['account_id' => $wip->id, 'branch_id' => $branchId, 'debit' => 0, 'credit' => (float) $scrap->cost_amount, 'description' => 'Scrap '.$scrap->id],
+            ],
+        ], 'production-scrap:'.$scrap->id);
+    }
+
+    /** Rework recovery: Dr Inventory / Cr Scrap & Wastage Loss at the scrap value already charged. */
+    public function postReworkRecovery(ProductionCompletion $completion, string $value, User $actor): void
+    {
+        $tenant = $completion->tenant;
+        if (! $this->accountingEnabled($tenant) || bccomp($value, '0', 2) <= 0) {
+            return;
+        }
+        $order = $completion->order;
+        $fg = $this->accounting->mappingAccount($tenant, AccountMapping::FINISHED_GOODS, $order->branch_id);
+        $loss = $this->accounting->mappingAccount($tenant, AccountMapping::SCRAP_LOSS, $order->branch_id);
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $order->branch_id, 'entry_date' => $completion->completed_at->toDateString(),
+            'type' => JournalEntry::PRODUCTION, 'source_type' => ProductionCompletion::class, 'source_id' => $completion->id,
+            'description' => 'Rework recovery: '.$order->reference,
+            'lines' => [
+                ['account_id' => $fg->id, 'branch_id' => $order->branch_id, 'debit' => (float) $value, 'credit' => 0, 'description' => 'Rework completion '.$completion->id],
+                ['account_id' => $loss->id, 'branch_id' => $order->branch_id, 'debit' => 0, 'credit' => (float) $value, 'description' => 'Rework completion '.$completion->id],
+            ],
+        ], 'production-rework:'.$completion->id);
+    }
+
+    /** Actual labour/other cost with a cash/bank source: Dr WIP / Cr Cash-Bank. Estimates and sourceless costs are never posted. */
+    public function postProductionCost(ProductionCost $cost, User $actor): void
+    {
+        $tenant = $cost->tenant;
+        if (! $this->accountingEnabled($tenant) || $cost->is_estimate || bccomp((string) $cost->amount, '0', 2) <= 0) {
+            return;
+        }
+        $order = $cost->order;
+        $wip = $this->accounting->mappingAccount($tenant, AccountMapping::WORK_IN_PROGRESS, $order->branch_id);
+        if ($cost->cost_type === ProductionCost::LABOUR && $cost->source === 'payroll') {
+            $credit = $this->accounting->mappingAccount($tenant, AccountMapping::SALARY_PAYABLE, $order->branch_id);
+        } elseif ($cost->cash_bank_account_id) {
+            $credit = $cost->cashBankAccount->account;
+        } else {
+            return;
+        }
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $order->branch_id, 'entry_date' => now()->toDateString(),
+            'type' => JournalEntry::PRODUCTION, 'source_type' => ProductionCost::class, 'source_id' => $cost->id,
+            'description' => 'Production cost: '.$order->reference.' ('.$cost->cost_type.')',
+            'lines' => [
+                ['account_id' => $wip->id, 'branch_id' => $order->branch_id, 'debit' => (float) $cost->amount, 'credit' => 0, 'description' => $cost->description ?? $cost->cost_type],
+                ['account_id' => $credit->id, 'branch_id' => $order->branch_id, 'debit' => 0, 'credit' => (float) $cost->amount, 'description' => $cost->description ?? $cost->cost_type],
+            ],
+        ], 'production-cost:'.$cost->id);
     }
 
     /** Supplier payment: Dr AP / Cr Cash-Bank; method 'advance' applies a recorded supplier advance instead. */

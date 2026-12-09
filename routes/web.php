@@ -8,6 +8,7 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\HrAccessController;
+use App\Http\Controllers\ManufacturingExportController;
 use App\Http\Controllers\PharmacyAccessController;
 use App\Http\Controllers\PharmacyExportController;
 use App\Http\Controllers\InvitationAcceptController;
@@ -162,6 +163,15 @@ Route::middleware(['auth', 'tenant', 'verified', 'subscription.usable'])->prefix
         Route::get('/pharmacy/prescriptions/{prescription}/attachment', [PharmacyAccessController::class, 'prescriptionAttachment'])->name('pharmacy.prescription.attachment');
         Route::get('/pharmacy/recalls/{recall}/document', [PharmacyAccessController::class, 'recallDocument'])->name('pharmacy.recall.document');
         Route::get('/pharmacy/export/{report}', [PharmacyExportController::class, 'export'])->name('pharmacy.export');
+    });
+    Route::middleware('entitled:module,production')->group(function (): void {
+        Route::get('/manufacturing', fn () => view('app.manufacturing'))->name('manufacturing');
+        Route::get('/manufacturing/boms', fn () => view('app.manufacturing-boms'))->name('manufacturing.boms');
+        Route::get('/manufacturing/plans', fn () => view('app.manufacturing-plans'))->name('manufacturing.plans');
+        Route::get('/manufacturing/orders', fn () => view('app.manufacturing-orders'))->name('manufacturing.orders');
+        Route::get('/manufacturing/quality', fn () => view('app.manufacturing-quality'))->name('manufacturing.quality');
+        Route::get('/manufacturing/reports', fn () => view('app.manufacturing-reports'))->name('manufacturing.reports');
+        Route::get('/manufacturing/export/{report}', [ManufacturingExportController::class, 'export'])->name('manufacturing.export');
     });
 });
 

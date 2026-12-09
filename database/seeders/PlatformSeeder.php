@@ -142,6 +142,16 @@ class PlatformSeeder extends Seeder
             ['key' => 'pharmacy.recall.manage', 'name' => 'Manage batch recalls', 'module_key' => 'pharmacy'],
             ['key' => 'pharmacy.batch.manage', 'name' => 'Manage batches and quarantine', 'module_key' => 'pharmacy'],
             ['key' => 'pharmacy.reports', 'name' => 'View pharmacy reports', 'module_key' => 'pharmacy'],
+            ['key' => 'manufacturing.view', 'name' => 'View manufacturing', 'module_key' => 'production'],
+            ['key' => 'manufacturing.manage', 'name' => 'Manage manufacturing', 'module_key' => 'production'],
+            ['key' => 'manufacturing.bom.manage', 'name' => 'Manage bills of materials', 'module_key' => 'production'],
+            ['key' => 'manufacturing.plan.manage', 'name' => 'Manage production plans', 'module_key' => 'production'],
+            ['key' => 'manufacturing.order.manage', 'name' => 'Manage production orders', 'module_key' => 'production'],
+            ['key' => 'manufacturing.material.issue', 'name' => 'Issue and return production materials', 'module_key' => 'production'],
+            ['key' => 'manufacturing.production.execute', 'name' => 'Execute production and completions', 'module_key' => 'production'],
+            ['key' => 'manufacturing.quality.manage', 'name' => 'Manage quality inspections, rework and scrap', 'module_key' => 'production'],
+            ['key' => 'manufacturing.cost.view', 'name' => 'View manufacturing costs', 'module_key' => 'production'],
+            ['key' => 'manufacturing.reports', 'name' => 'View manufacturing reports', 'module_key' => 'production'],
             ['key' => 'settings.manage', 'name' => 'Manage settings', 'module_key' => 'settings'],
         ];
         foreach ($permissions as $perm) {

@@ -31,6 +31,7 @@ class JournalEntry extends Model
     public const REGISTER = 'register';
     public const CLOSING = 'closing';
     public const PAYROLL = 'payroll';
+    public const PRODUCTION = 'production';
 
     protected $fillable = [
         'tenant_id', 'branch_id', 'reference', 'entry_date', 'type',

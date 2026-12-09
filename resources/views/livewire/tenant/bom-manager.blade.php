@@ -1,0 +1,14 @@
+<div>
+@if($message)<p class="mb-3 rounded bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{{ $message }}</p>@endif
+<div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 class="font-semibold">New bill of materials</h2>
+<div class="mt-3 flex flex-wrap gap-2"><select wire:model="productId" class="rounded-lg border border-slate-300 px-3 py-2"><option value="">Finished product</option>@foreach($products as $p)<option value="{{ $p->id }}">{{ $p->name }}</option>@endforeach</select>
+<input wire:model="productionQuantity" type="number" step="0.0001" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Output qty"><input wire:model="description" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Description"></div>
+<div class="mt-3 space-y-2">@foreach($lines as $i => $line)<div class="flex flex-wrap gap-2"><select wire:model="lines.{{ $i }}.product_id" class="rounded-lg border border-slate-300 px-3 py-2"><option value="">Component</option>@foreach($products as $p)<option value="{{ $p->id }}">{{ $p->name }}</option>@endforeach</select><input wire:model="lines.{{ $i }}.quantity" type="number" step="0.0001" class="rounded-lg border border-slate-300 px-3 py-2"><input wire:model="lines.{{ $i }}.wastage_percent" type="number" step="0.01" class="rounded-lg border border-slate-300 px-3 py-2" placeholder="Wastage %"></div>@endforeach</div>
+<div class="mt-3 flex gap-2"><button wire:click="addLine" class="rounded-lg border border-slate-300 px-3 py-2">Add component</button><button wire:click="create" class="rounded-lg bg-[#0F1E3A] px-4 py-2 text-white">Create BOM</button></div>
+@error('lines')<p class="mt-2 text-sm text-red-600">{{ $message }}</p>@enderror @error('permission')<p class="mt-2 text-sm text-red-600">{{ $message }}</p>@enderror</div>
+<div class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm mt-4"><h2 class="font-semibold">Bills of materials</h2>
+<table class="mt-2 w-full text-sm"><thead><tr class="text-left text-slate-500"><th>Reference</th><th>Product</th><th>Version</th><th>Status</th><th>Lines</th><th></th></tr></thead><tbody>
+@foreach($boms as $bom)<tr class="border-t"><td class="py-1">{{ $bom->reference }}</td><td>{{ $bom->product->name }}</td><td>{{ $bom->version }}</td><td>{{ $bom->status }}</td><td>{{ $bom->lines->count() }}</td>
+<td class="space-x-2">@if($bom->status==='draft')<button wire:click="transition({{ $bom->id }}, 'submit')" class="underline">Submit</button>@endif @if(in_array($bom->status, ['draft','pending_approval']))<button wire:click="transition({{ $bom->id }}, 'approve')" class="underline">Approve</button>@endif @if($bom->status==='approved')<button wire:click="transition({{ $bom->id }}, 'activate')" class="underline">Activate</button>@endif <button wire:click="newVersion({{ $bom->id }})" class="underline">New version</button></td></tr>@endforeach</tbody></table>
+{{ $boms->links() }}</div>
+</div>
