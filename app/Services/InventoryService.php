@@ -275,16 +275,16 @@ final class InventoryService
     }
 
     /**
-     * Stock out (sale / damage write-off). Without an explicit batch, FEFO
-     * allocates across batches. Lines share the inbound shape; serials are
-     * required for serial-tracked products.
+     * Stock out (sale / damage write-off / purchase return to supplier).
+     * Without an explicit batch, FEFO allocates across batches. Lines share
+     * the inbound shape; serials are required for serial-tracked products.
      */
     public function stockOut(Tenant $tenant, User $actor, array $payload): array
     {
         BranchAccess::assertCanAccessBranch($actor, (int) $payload['branch_id']);
         BranchAccess::assertCanAccessWarehouse($actor, (int) $payload['warehouse_id']);
         $type = $payload['movement_type'] ?? StockMovement::SALE_OUT;
-        if (! in_array($type, [StockMovement::SALE_OUT, StockMovement::DAMAGE_OUT], true)) {
+        if (! in_array($type, [StockMovement::SALE_OUT, StockMovement::DAMAGE_OUT, StockMovement::RETURN_OUT], true)) {
             $type = StockMovement::SALE_OUT;
         }
 
@@ -400,7 +400,8 @@ final class InventoryService
             $movements[] = $this->writeMovement($tenant, $actor, $branchId, $warehouseId, $product->id, $variantId, $allocation['batch_id'], $type, $allocation['quantity'], $unitCost, (float) $balance->quantity, $line['reason'] ?? null, $key, $payload['reference_type'] ?? null, $payload['reference_id'] ?? null);
         }
 
-        $this->markSerialsSold($tenant, $product, $variantId, $line, $branchId, $warehouseId);
+        $this->markSerialsSold($tenant, $product, $variantId, $line, $branchId, $warehouseId,
+            $payload['serial_status'] ?? ($type === StockMovement::RETURN_OUT ? SerialNumber::RETURNED : SerialNumber::SOLD));
 
         return $movements;
     }
@@ -477,7 +478,7 @@ final class InventoryService
         }
     }
 
-    private function markSerialsSold(Tenant $tenant, Product $product, int $variantId, array $line, int $branchId, int $warehouseId): void
+    private function markSerialsSold(Tenant $tenant, Product $product, int $variantId, array $line, int $branchId, int $warehouseId, string $status = SerialNumber::SOLD): void
     {
         if (! $product->track_serial) {
             return;
@@ -486,7 +487,7 @@ final class InventoryService
         SerialNumber::where('tenant_id', $tenant->id)->where('product_id', $product->id)
             ->where('variant_id', $variantId)->where('branch_id', $branchId)->where('warehouse_id', $warehouseId)
             ->whereIn('serial_number', $serials)
-            ->update(['status' => SerialNumber::SOLD, 'sold_at' => now()]);
+            ->update(['status' => $status, 'sold_at' => now()]);
     }
 
     // ------------------------------------------------------------------

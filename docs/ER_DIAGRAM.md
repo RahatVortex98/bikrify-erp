@@ -1,8 +1,9 @@
-# Bikrify ERP — ER Diagram (Phases 1–3 implemented + forward schema)
+# Bikrify ERP — ER Diagram (Phases 1–4 implemented + forward schema)
 
-Mermaid ER diagram. Phases 1–3 implement the **Platform / Tenancy / Auth**,
-**Catalog** and **Inventory ledger** groups; Phases 4–8 add the remaining
-groups exactly as drawn. All tenant-owned tables carry `tenant_id`.
+Mermaid ER diagram. Phases 1–4 implement the **Platform / Tenancy / Auth**,
+**Catalog**, **Inventory ledger** and **Purchases / Suppliers** groups;
+Phases 5–8 add the remaining groups exactly as drawn. All tenant-owned
+tables carry `tenant_id`.
 
 ```mermaid
 erDiagram
@@ -74,6 +75,12 @@ erDiagram
     purchases ||--o{ purchase_items : contains
     purchases ||--o{ purchase_payments : paid_by
     purchase_items ||--o{ batches : creates
+    purchases ||--o{ purchase_receipts : received_in
+    purchase_receipts ||--o{ purchase_receipt_items : contains
+    purchases ||--o{ purchase_returns : returned_in
+    purchase_returns ||--o{ purchase_return_items : contains
+    purchase_receipts }o--|| stock_movements : posts
+    purchase_returns }o--|| stock_movements : posts
 
     accounts ||--o{ journal_entry_lines : posted_to
     journal_entries ||--o{ journal_entry_lines : contains
@@ -105,6 +112,7 @@ erDiagram
 - `UNIQUE(tenant_id, slug)` on categories/brands; `UNIQUE(tenant_id, name)`
   on units; `UNIQUE(tenant_id, reference)` on transfers/adjustments/counts.
 - `UNIQUE(tenant_id, email)` on users/customers/suppliers where applicable; platform users (`tenant_id NULL`) unique on email globally.
+- `UNIQUE(tenant_id, code)` on suppliers (case-insensitive enforced in `SupplierService`); `UNIQUE(tenant_id, reference)` on purchases; `UNIQUE(tenant_id, receipt_no)` / `UNIQUE(tenant_id, return_no)` / `UNIQUE(tenant_id, idempotency_key)` on receipts, returns and payments.
 - App-level: journal entries balanced (Phase 7); batch `expiry_date >= manufacturing_date` is enforced in `InventoryService::resolveBatch` on batch creation; serialized items unique active serial.
 - Indexes: `(tenant_id, created_at)` on transactions; `(tenant_id, product_id, warehouse_id)` on stock; `(tenant_id, expiry_date)` on batches (FEFO + expiry alerts).
 - Decimals: money `decimal(15,2)`, quantities `decimal(15,4)` in stock tables (Phase 1 shells used `decimal(15,3)` for `min_stock`), costs `decimal(15,4)` where unit-cost precision matters.

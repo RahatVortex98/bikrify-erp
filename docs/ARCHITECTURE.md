@@ -100,6 +100,15 @@ is claimed until configured and tested. Scheduler: daily job moves
   posted entries immutable except via reversing entry; reports read from ledger.
 - Sales: idempotency key on POS submit; completed sales never deleted —
   returns/reversals only.
+- Purchases (Phase 4): a purchase order's money is derived from its
+  lines (gross − discount + tax, server-side); `paid_amount` and
+  `returned_total` are recomputed from payments/returns, never edited
+  directly. Goods receipt and returns post `purchase_in` / `return_out`
+  movements through `InventoryService` in the same transaction as the
+  receipt/return records, with the receipt/return as the movement
+  reference. Supplier balances are computed from opening balance +
+  purchases − returns − payments in `SupplierService::ledger`, never
+  stored as editable totals.
 
 ## 7. Security
 
@@ -146,5 +155,22 @@ expired-stock reporting, reservations, transfers (draft → approve/reserve →
 complete/cancel), adjustments (draft → approve) and stock counts (snapshot →
 reconcile variances). Branch authorization is enforced on every inventory
 read/write; tenant isolation and entitlement gating are tested. POS/sales,
-purchases, expenses, accounting, HR and manufacturing workflows remain
-Phases 4–8. See DEVELOPMENT_LOG.md and docs/VERIFICATION_PHASE3.md.
+expenses, accounting, HR and manufacturing workflows remain Phases 5–8.
+See DEVELOPMENT_LOG.md and docs/VERIFICATION_PHASE3.md.
+
+## 12. What Phase 4 delivered
+
+Purchase and supplier management: supplier master data (code, contact,
+tax ID, credit limit, payment terms, opening balance) with a computed
+ledger (opening + purchases − returns − payments) and balance due;
+purchase orders (draft → ordered → partially received → received →
+cancelled, one line per product/variant, server-side totals, sequential
+references); goods receipt posting `purchase_in` movements to the Phase 3
+ledger with batch creation (supplier-linked), expiry blocking and serial
+tracking; returns to supplier posting `return_out` movements with FEFO
+allocation and serials marked returned; supplier payments with due-amount
+guards. Branch authorization, tenant isolation, module entitlement and
+idempotency are enforced in `PurchaseService`/`SupplierService` and
+tested. POS/sales, expenses, accounting, HR and manufacturing workflows
+remain Phases 5–8. See DEVELOPMENT_LOG.md and
+docs/VERIFICATION_PHASE4.md.

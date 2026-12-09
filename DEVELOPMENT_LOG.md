@@ -236,6 +236,87 @@ Retail industry workflows: POS/sales with the ledger, customer/supplier
 ledgers, purchases receiving into stock, expenses, grocery/clothing/
 electronics/cosmetics workflows on top of this foundation.
 
-## Phases 4–9
-Not started. See prompt §§46. Each phase gets its own log entry with files,
-migrations, commands, test results, limitations, next steps.
+## Phase 4 — Purchase & supplier management (2026-12-09)
+
+### Pre-conditions verified before starting
+- Commits 6aa25fa and cb45fde preserved unrewritten; `git fetch` shows
+  remote HEAD cb45fdef35decfee995b617511730304b683f221, local and remote
+  histories both 4 commits, `origin/main` contains both Phase 3 commits.
+- Secrets audit: no `.env`, database, key or token files tracked; no
+  tokens/authorization codes in any tracked file (`git grep` clean).
+  GitHub authorization was completed by the user through the official
+  device flow (code 8BD9-D373, account RahatVortex98) and the push was
+  verified with `git ls-remote` before Phase 4 began.
+
+### Completed
+- Suppliers: code (auto-generated or custom, case-insensitive unique per
+  tenant), contact person, tax ID, credit limit, payment terms, opening
+  balance, notes, status; delete blocked when purchase history exists;
+  computed ledger (opening + purchases − returns − payments) with running
+  balance and balance due — never stored as an editable total.
+- Purchase orders: draft → ordered → partially received → received →
+  cancelled; one line per product/variant; server-side totals (gross −
+  discount + tax); sequential per-tenant references (PO-000001…);
+  edit/delete restricted to drafts; cancel blocked once goods are
+  received (returns must be used instead).
+- Goods receipt: posts `purchase_in` movements through InventoryService
+  in the same transaction as the receipt record; creates batches linked
+  to the supplier with expiry/manufacture dates; expired-batch receipt
+  blocked; serial-tracked goods require one serial per unit; partial
+  receipts update status; weighted-average cost updated by the ledger.
+- Returns to supplier: posts `return_out` movements (new movement type)
+  with FEFO allocation when no batch is chosen; explicit-batch and
+  expired-batch returns allowed; serials marked `returned`; quantity
+  guards against received-minus-returned; return value reduces the
+  amount owed.
+- Payments: manual methods (cash/bank/bKash/Nagad/card/other), due-amount
+  guard, draft/cancelled orders cannot be paid; idempotency keys on
+  receipts, returns and payments return the original record on retry.
+- Security: BranchAccess on every PO/receive/return/payment operation,
+  tenant-scoped resolution everywhere (foreign IDs 404), purchases and
+  suppliers module entitlement enforced in middleware AND services,
+  purchase list scoped to the user's accessible branches, audit logging
+  for all purchase/supplier actions. Sidebar links gated by entitlements.
+- UI: SupplierManager (CRUD + ledger) and PurchaseManager (PO form with
+  line editor, detail view, receive/return/payment panels) at
+  `/app/suppliers` and `/app/purchases`.
+
+### Commands
+- php artisan migrate (Phase 4 migration 000301), php artisan test,
+  php artisan migrate:rollback --step=1 + migrate + migrate:fresh --seed
+  (rollback verified, incl. the suppliers unique-index drop ordering),
+  live smoke on :8126 (public pages 200, protected pages 302 to /login),
+  route:list (79 routes).
+
+### Test results
+- php artisan test: 109 passed (433 assertions) — 83 Phase 1–3 tests
+  still passing + 26 new Phase 4 tests across PurchaseManagementTest (16)
+  and PurchaseSecurityTest (10).
+- Bugs found & fixed during testing: idempotency checks in
+  receive/return/payment ran after the status gate, so a retried
+  submission on a completed order errored instead of returning the
+  original record — checks now run first; test used an unimported
+  `PurchaseReceipt::class`; Livewire branch errors surfaced under the
+  wrong error key.
+
+### Known limitations (Phase 4 — honest)
+- Purchase orders are single-location (one branch/warehouse per order);
+  multi-location receiving against one order is not supported.
+- Supplier advance payments (not linked to a purchase order) are not
+  supported; payments always attach to an order.
+- No purchase approvals workflow (a `purchases.approvals` feature is
+  seeded but not yet enforced — Phase 7 approvals scope).
+- No supplier statements PDF/Excel export yet; ledger is on-screen only.
+- No landed-cost / freight allocation to received stock cost.
+- True parallel concurrency and live MySQL 8 verification remain
+  Phase 9 items, as in Phase 3.
+- Reference sequences derive from the max row id under a lock; the
+  unique per-tenant constraint is the final guard against a race.
+
+### Next steps (Phase 5)
+Awaiting user authorization. Phase 5 scope to be defined by the user;
+Phase 4 is complete and committed — nothing from Phase 5 has started.
+
+## Phases 5–9
+Not started. Each phase gets its own log entry with files, migrations,
+commands, test results, limitations, next steps.

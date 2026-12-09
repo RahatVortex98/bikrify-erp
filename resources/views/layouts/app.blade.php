@@ -38,6 +38,12 @@
             @if($ent && $ent->featureEnabled($navTenant, 'inventory.adjustments'))
                 <a href="{{ route('app.inventory.adjustments') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Stock Adjustments</a>
             @endif
+            @if($ent && $ent->moduleEnabled($navTenant, 'purchases'))
+                <a href="{{ route('app.purchases') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Purchases</a>
+            @endif
+            @if($ent && $ent->moduleEnabled($navTenant, 'suppliers'))
+                <a href="{{ route('app.suppliers') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Suppliers</a>
+            @endif
             <a href="{{ route('app.onboarding') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Onboarding</a>
             <a href="{{ route('app.settings') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Business Settings</a>
             <a href="{{ route('app.billing.history') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Billing History</a>

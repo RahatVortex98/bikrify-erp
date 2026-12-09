@@ -96,6 +96,14 @@ Route::middleware(['auth', 'tenant', 'verified', 'subscription.usable'])->prefix
     Route::middleware('entitled:feature,inventory.adjustments')->group(function (): void {
         Route::get('/inventory/adjustments', fn () => view('app.inventory-adjustments'))->name('inventory.adjustments');
     });
+
+    // ---------- Phase 4: purchases & suppliers ----------
+    Route::middleware('entitled:module,purchases')->group(function (): void {
+        Route::get('/purchases', fn () => view('app.purchases'))->name('purchases');
+    });
+    Route::middleware('entitled:module,suppliers')->group(function (): void {
+        Route::get('/suppliers', fn () => view('app.suppliers'))->name('suppliers');
+    });
 });
 
 // Billing: reachable without a usable subscription (and without verification)
