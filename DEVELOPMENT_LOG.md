@@ -517,8 +517,24 @@ pharmacy reports with CSV export. Migration
 verification and concurrency testing remain outstanding; no
 regulatory compliance or messaging integration is claimed.
 
+### Phase 9: Manufacturing Management (2026-12-09)
+
+Product classification, versioned BOMs with approval and circular
+rejection, production plans with read-only MRP (plans never reserve
+stock), production orders retaining BOM snapshots, material issues
+and returns through the stock ledger, transactional completions with
+finished-goods receipts, QC inspections with batch quarantine and
+release, rework recovery through the scrap account, scrap records,
+costing with estimates never posted, planned/actual variance, WIP
+accounting (new accounts 1080/5095, mappings for WIP/finished goods/
+scrap), and branch-scoped reports with CSV export. Migration
+`2026_12_09_000801`. Full suite: 263 passed, 1175 assertions (17 new
+manufacturing tests). See `docs/MANUFACTURING.md` and
+`docs/VERIFICATION_PHASE9.md`. Live MySQL 8 verification and
+concurrency testing remain outstanding; no compliance claims.
+
 ## Remaining phases
-Manufacturing (Phase 9) and production readiness (Phase 10) are not
-started; each begins only after the previous phase's handover is
-approved. Each phase gets its own log entry with files, migrations,
-commands, test results, limitations, next steps.
+Production readiness (Phase 10) is not started; it begins only after
+the Phase 9 handover is approved. Each phase gets its own log entry
+with files, migrations, commands, test results, limitations,
+next steps.

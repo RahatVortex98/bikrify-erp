@@ -163,3 +163,22 @@ erDiagram
   sale_items, batches); `batch_recalls` (`UNIQUE(tenant_id, reference)`,
   affected_stock_snapshot JSON) → `batches.recall_id`; `sales.prescription_id`
   and `sale_items.prescription_item_id` link dispensing sales.
+- Manufacturing (Phase 9): `products.manufacturing_type`; `boms`
+  (`UNIQUE(tenant_id, product_id, version)`, status, approved_by) →
+  `bom_lines` (quantity, wastage_percent, substitute_product_id);
+  `production_plans` (`UNIQUE(tenant_id, reference)`, branch,
+  warehouse, bom) → `production_orders` (`UNIQUE(tenant_id,
+  reference)`, `bom_snapshot` JSON, `UNIQUE(tenant_id,
+  idempotency_key)`, branch, warehouse) → `material_issues`
+  (kind issue/return, journal_entry FK, `UNIQUE(tenant_id,
+  idempotency_key)`), `production_logs`, `production_completions`
+  (good/rejected/damaged, batch, unit/total cost, qc_status,
+  is_corrected, `UNIQUE(tenant_id, idempotency_key)`),
+  `production_costs` (cost_type, is_estimate, employee/cash-bank
+  FKs, journal_entry FK); `quality_templates` → `quality_checkpoints`;
+  `quality_inspections` (order/completion/template, stage, status)
+  → `inspection_results`; `rework_orders` (order/completion);
+  `scrap_records` (order/completion/product, journal_entry FK).
+  Stock movements link by `reference_type` MaterialIssue /
+  ProductionCompletion / ProductionOrder; journals link by
+  `source_type` of the same records.

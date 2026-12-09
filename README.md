@@ -6,7 +6,7 @@ Multi-tenant, multi-industry ERP SaaS for Bangladesh (BDT, Asia/Dhaka, English/B
 One shared codebase; each customer is an isolated tenant. Bikrify owns the platform
 and manages subscriptions; customers buy access, not separate copies.
 
-> **Status: Phase 8 complete (pharmacy management).** Remaining work is tracked in
+> **Status: Phase 9 complete (manufacturing management).** Remaining work is tracked in
 > `DEVELOPMENT_LOG.md`. Pharmacy depth and manufacturing are **not yet built** —
 > nothing unfinished is presented as complete. Live MySQL 8 verification is still outstanding
 > (local dev uses SQLite; see `docs/PRODUCTION.md`).
@@ -28,7 +28,7 @@ composer install
 npm install && npm run build
 cp .env.example .env && php artisan key:generate
 php artisan migrate --force
-php artisan db:seed --force   # 8 industry profiles, 22 modules, 21 features, 4 packages, 29 permissions
+php artisan db:seed --force   # 8 industry profiles, 22 modules, 21 features, 4 packages, 39 permissions
 php artisan bikrify:create-super-admin --email=you@example.com
 php artisan serve
 ```
@@ -56,17 +56,20 @@ or log in as Super Admin at `/admin/dashboard`.
 
 ```bash
 php artisan test
-# 246 tests (1078 assertions): tenancy, entitlements, subscriptions, catalog,
+# 263 tests (1175 assertions): tenancy, entitlements, subscriptions, catalog,
 # inventory, purchases, sales/POS, accounting (engine, integrations,
 # reports, security), the Phase 6 accounting review corrections
 # (return VAT, supplier reconciliation, year-end closing, branch
 # balance sheets, postable accounts, tenant initialization),
 # HR & payroll (structures, attendance, leave, advances, snapshotted
 # payroll runs, supplementary corrections, payslip access control),
-# and pharmacy (medicine metadata, batches/FEFO/quarantine/recalls,
-# prescriptions, transactional dispensing, isolation).
+# pharmacy (medicine metadata, batches/FEFO/quarantine/recalls,
+# prescriptions, transactional dispensing, isolation), and
+# manufacturing (BOMs, plans/MRP, orders, issues, completions, QC,
+# rework, scrap, costing, variance, corrections, isolation).
 # See docs/VERIFICATION_PHASE6.md, docs/VERIFICATION_PHASE6_REVIEW.md,
-# docs/VERIFICATION_PHASE7.md and docs/VERIFICATION_PHASE8.md.
+# docs/VERIFICATION_PHASE7.md, docs/VERIFICATION_PHASE8.md and
+# docs/VERIFICATION_PHASE9.md.
 ```
 
 ## Development phases
@@ -79,7 +82,7 @@ php artisan test
 6. ✅ Accounting & financial management (double-entry GL, automatic posting, AR/AP, cash & bank, expenses, financial reports) — see `docs/ACCOUNTING.md`
 7. ✅ HR & payroll (employees, attendance, leave, salary structures, advances, snapshotted payroll runs, supplementary corrections, accounting integration) — see `docs/HR_PAYROLL.md`
 8. ✅ Pharmacy management (medicine catalog, batches/FEFO/quarantine, prescriptions, dispensing, recalls, pharmacy reports) — see `docs/PHARMACY.md`
-9. Manufacturing management — scope in the final roadmap (Phase 9), starts only after Phase 8 approval
-10. Production readiness: live MySQL 8 verification, concurrency testing, security audit, backups, deployment (Phase 10)
+9. ✅ Manufacturing management (BOM versioning, plans/MRP, production orders, material issues, completions, QC/rework/scrap, costing and variance, WIP accounting) — see `docs/MANUFACTURING.md`
+10. Production readiness: live MySQL 8 verification, concurrency testing, security audit, backups, deployment (Phase 10) — starts only after Phase 9 approval
 
 No legal, VAT or pharmacy compliance is claimed without professional review.

@@ -188,6 +188,17 @@ Pharmacy dispensing (Phase 8) posts through the ordinary sale journals
 above — no new mappings. The prescription link is operational data on
 the sale; the GL sees a normal POS sale with COGS.
 
+Manufacturing (Phase 9) adds accounts 1080 Work in Progress and 5095
+Scrap & Wastage Loss, and mappings `work_in_progress` → 1080,
+`finished_goods` → 1040, `scrap_loss` → 5095. Production journals
+(type `production`) post: material issue Dr WIP / Cr Inventory;
+material return Dr Inventory / Cr WIP; finished-goods receipt Dr
+Inventory / Cr WIP; rejected/damaged output Dr Scrap Loss / Cr WIP;
+payroll-sourced labour Dr WIP / Cr Salaries Payable; cash/bank-sourced
+costs Dr WIP / Cr Cash-Bank; rework recovery Dr Inventory / Cr Scrap
+Loss. Estimates never post. Corrections reverse the finished-goods
+journal. See `docs/MANUFACTURING.md` §8–§9.
+
 Presentation note: a purchase paid immediately posts receipt (Dr Inventory /
 Cr AP) and payment (Dr AP / Cr Cash) as two journals whose net effect is
 Dr Inventory / Cr Cash, matching the brief. This keeps the AP ledger and

@@ -294,3 +294,25 @@ receipts reject already-expired batches and carry manufacturer data
 through `resolveBatch`. Seven new pharmacy permissions were seeded
 (29 total). See `docs/PHARMACY.md` and
 `docs/VERIFICATION_PHASE8.md`.
+
+## 18. What Phase 9 delivered
+
+Manufacturing on the existing catalog, ledger, purchasing, POS and
+accounting stack. `ManufacturingService` owns product classification,
+BOM versioning and circular checks, read-only MRP explosion
+(including subassemblies), plans, orders with immutable BOM
+snapshots, material issues/returns, transactional completions with
+cost allocation, corrections by journal reversal, and costing with
+estimates that never post. New stock movement types
+`production_in` / `production_out` / `production_return` flow
+through `InventoryService` (whitelisted, FEFO and batch-usability
+rules apply, negative stock never allowed for issues), and finished
+goods are received in batches that QC can quarantine and release
+through the same batch-status mechanism as pharmacy. `QualityService`
+owns templates, inspections, rework recovery, and scrap.
+`AccountingPostingService` posts consumption, receipts, scrap,
+labour, and rework recovery with journal type `production` and
+idempotency by source; the chart gained 1080 Work in Progress and
+5095 Scrap & Wastage Loss (36 accounts, 22 mappings). Ten new
+manufacturing permissions were seeded (39 total). See
+`docs/MANUFACTURING.md` and `docs/VERIFICATION_PHASE9.md`.
