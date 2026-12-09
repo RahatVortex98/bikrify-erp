@@ -18,6 +18,10 @@ use Illuminate\Validation\ValidationException;
  */
 final class SupplierService
 {
+    public function __construct(
+        private AccountingService $accounting,
+        private JournalService $journals,
+    ) {}
     public function resolveSupplier(Tenant $tenant, int $supplierId): Supplier
     {
         return Supplier::where('tenant_id', $tenant->id)->findOrFail($supplierId);
@@ -36,6 +40,10 @@ final class SupplierService
                 $supplier->save();
             }
 
+            // Opening balance enters the GL once (Dr Retained Earnings /
+            // Cr AP) when accounting is enabled, in this transaction.
+            $this->accounting->postPartyOpeningBalance($tenant, $actor, $supplier->fresh(), (float) $supplier->opening_balance, $this->journals);
+
             AuditService::log('supplier.created', $tenant->id, $actor, Supplier::class, $supplier->id, null, [
                 'name' => $supplier->name, 'code' => $supplier->code,
             ]);
@@ -51,7 +59,12 @@ final class SupplierService
 
         return DB::transaction(function () use ($supplier, $actor, $data) {
             $before = $supplier->only(['name', 'code', 'phone', 'email', 'status', 'credit_limit']);
+            $oldOpening = (float) $supplier->opening_balance;
             $supplier->update($this->attributes($supplier->tenant, $data, $supplier));
+            $fresh = $supplier->fresh();
+            if (array_key_exists('opening_balance', $data)) {
+                $this->accounting->postOpeningBalanceDelta($supplier->tenant, $actor, $fresh, $oldOpening, (float) $fresh->opening_balance, $this->journals);
+            }
 
             AuditService::log('supplier.updated', $supplier->tenant_id, $actor, Supplier::class, $supplier->id, $before, [
                 'name' => $supplier->name, 'code' => $supplier->code, 'status' => $supplier->status,

@@ -1,0 +1,579 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AccountMapping;
+use App\Models\CashBankAccount;
+use App\Models\Expense;
+use App\Models\JournalEntry;
+use App\Models\Purchase;
+use App\Models\PurchasePayment;
+use App\Models\PurchaseReceipt;
+use App\Models\PurchaseReturn;
+use App\Models\RegisterSession;
+use App\Models\Sale;
+use App\Models\SalePayment;
+use App\Models\SaleReturn;
+use App\Models\Tenant;
+use App\Models\User;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Automatic accounting integration.
+ *
+ * Every method is a no-op when the tenant's subscription does not
+ * include the accounting module — operational flows must keep working
+ * exactly as in Phases 4–5. When accounting is enabled, a missing
+ * mapping fails loudly (ValidationException) so the enclosing
+ * operational transaction rolls back instead of silently dropping the
+ * entry. All postings are idempotent by deterministic keys, so a
+ * retried operational request can never double-post.
+ *
+ * Purchase receipts post Dr Inventory / Cr Accounts Payable for the
+ * received value; supplier payments then post Dr AP / Cr Cash-Bank.
+ * The net effect for an immediately-paid purchase is identical to the
+ * split presentation in the Phase 6 brief, without double-counting
+ * cash. Register movements do not post (sales already posted); only
+ * the closing cash difference posts.
+ */
+final class AccountingPostingService
+{
+    public function __construct(
+        private AccountingService $accounting,
+        private JournalService $journals,
+        private EntitlementService $entitlements,
+    ) {}
+
+    public function accountingEnabled(Tenant $tenant): bool
+    {
+        return $this->entitlements->moduleEnabled($tenant, 'accounting');
+    }
+
+    // ------------------------------------------------------------------
+    // Payment-method resolution
+    // ------------------------------------------------------------------
+
+    /** GL account for money received/paid by method. E-money wallets (bKash/Nagad/card) record under the bank mapping. */
+    private function moneyAccount(Tenant $tenant, string $method, int $branchId = 0): \App\Models\Account
+    {
+        $key = match ($method) {
+            'cash' => AccountMapping::CASH,
+            default => AccountMapping::BANK,
+        };
+
+        return $this->accounting->mappingAccount($tenant, $key, $branchId);
+    }
+
+    private function money(string $value): string
+    {
+        return number_format((float) $value, 2, '.', '');
+    }
+
+    // ------------------------------------------------------------------
+    // Sales
+    // ------------------------------------------------------------------
+
+    /** Sale + COGS journals for a completed sale. Call once, inside the checkout transaction. */
+    public function postSale(Sale $sale, User $actor): void
+    {
+        $tenant = $sale->tenant;
+        if (! $this->accountingEnabled($tenant)) {
+            return;
+        }
+        $sale->loadMissing(['payments', 'items']);
+        $grandTotal = $this->money($sale->grand_total);
+        $taxTotal = $this->money($sale->tax_total);
+        $revenue = bcsub($grandTotal, $taxTotal, 2);
+        if (bccomp($grandTotal, '0', 2) <= 0 && bccomp($revenue, '0', 2) <= 0) {
+            return;
+        }
+        $revenueAccount = $this->accounting->mappingAccount($tenant, AccountMapping::SALES_REVENUE, $sale->branch_id);
+        $arAccount = $this->accounting->mappingAccount($tenant, AccountMapping::ACCOUNTS_RECEIVABLE, $sale->branch_id);
+        $advancesAccount = $this->accounting->mappingAccount($tenant, AccountMapping::CUSTOMER_ADVANCES, $sale->branch_id);
+
+        $debits = [];
+        foreach ($sale->payments->where('kind', SalePayment::PAYMENT) as $payment) {
+            $amount = $this->money($payment->amount);
+            if (bccomp($amount, '0', 2) <= 0) {
+                continue;
+            }
+            $method = $payment->payment_method;
+            if (in_array($method, ['store_credit', 'exchange_credit', 'advance'], true)) {
+                $account = $advancesAccount;
+            } else {
+                $account = $this->moneyAccount($tenant, $method, $sale->branch_id);
+            }
+            $key = $account->id.':'.($sale->customer_id ?? 0);
+            $debits[$key] = $debits[$key] ?? ['account_id' => $account->id, 'customer_id' => $sale->customer_id, 'amount' => '0'];
+            $debits[$key]['amount'] = bcadd($debits[$key]['amount'], $amount, 2);
+        }
+        $due = $this->money($sale->dueAmount());
+        if (bccomp($due, '0', 2) > 0) {
+            $key = $arAccount->id.':'.($sale->customer_id ?? 0);
+            $debits[$key] = ['account_id' => $arAccount->id, 'customer_id' => $sale->customer_id, 'amount' => $due];
+        }
+        $lines = [];
+        foreach ($debits as $row) {
+            $lines[] = ['account_id' => $row['account_id'], 'branch_id' => $sale->branch_id, 'debit' => (float) $row['amount'], 'credit' => 0, 'customer_id' => $row['customer_id'] ?: null, 'description' => 'Sale '.$sale->invoice_no];
+        }
+        if (bccomp($revenue, '0', 2) > 0) {
+            $lines[] = ['account_id' => $revenueAccount->id, 'branch_id' => $sale->branch_id, 'debit' => 0, 'credit' => (float) $revenue, 'description' => 'Sale '.$sale->invoice_no];
+        }
+        if (bccomp($taxTotal, '0', 2) > 0) {
+            $vatAccount = $this->accounting->mappingAccount($tenant, AccountMapping::VAT_PAYABLE, $sale->branch_id);
+            $lines[] = ['account_id' => $vatAccount->id, 'branch_id' => $sale->branch_id, 'debit' => 0, 'credit' => (float) $taxTotal, 'description' => 'VAT on sale '.$sale->invoice_no];
+        }
+        if (count($lines) < 2) {
+            return;
+        }
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $sale->branch_id, 'entry_date' => $sale->sold_at?->toDateString() ?? now()->toDateString(),
+            'type' => JournalEntry::SALE, 'source_type' => Sale::class, 'source_id' => $sale->id,
+            'description' => 'POS sale '.$sale->invoice_no, 'lines' => $lines,
+        ], 'sale:'.$sale->id.':main');
+
+        $this->postSaleCogs($sale, $actor);
+    }
+
+    /** COGS from the cost snapshots stored on sale items at checkout — never today's product cost. */
+    public function postSaleCogs(Sale $sale, User $actor): void
+    {
+        $tenant = $sale->tenant;
+        if (! $this->accountingEnabled($tenant)) {
+            return;
+        }
+        $cogs = '0';
+        foreach ($sale->items as $item) {
+            $qty = max(0, (float) $item->base_quantity - (float) $item->returned_quantity);
+            $cogs = bcadd($cogs, number_format($qty * (float) $item->unit_cost, 2, '.', ''), 2);
+        }
+        if (bccomp($cogs, '0', 2) <= 0) {
+            return;
+        }
+        $cogsAccount = $this->accounting->mappingAccount($tenant, AccountMapping::COGS, $sale->branch_id);
+        $inventoryAccount = $this->accounting->mappingAccount($tenant, AccountMapping::INVENTORY, $sale->branch_id);
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $sale->branch_id, 'entry_date' => $sale->sold_at?->toDateString() ?? now()->toDateString(),
+            'type' => JournalEntry::SALE, 'source_type' => Sale::class, 'source_id' => $sale->id,
+            'description' => 'Cost of goods sold for '.$sale->invoice_no,
+            'lines' => [
+                ['account_id' => $cogsAccount->id, 'branch_id' => $sale->branch_id, 'debit' => (float) $cogs, 'credit' => 0, 'description' => 'COGS '.$sale->invoice_no],
+                ['account_id' => $inventoryAccount->id, 'branch_id' => $sale->branch_id, 'debit' => 0, 'credit' => (float) $cogs, 'description' => 'COGS '.$sale->invoice_no],
+            ],
+        ], 'sale:'.$sale->id.':cogs');
+    }
+
+    /** Dues collection: Dr Cash/Bank (or advances) / Cr Accounts Receivable. Refund rows are covered by the return journal. */
+    public function postCustomerPayment(SalePayment $payment, User $actor): void
+    {
+        $tenant = $payment->sale->tenant;
+        if (! $this->accountingEnabled($tenant) || $payment->kind !== SalePayment::PAYMENT) {
+            return;
+        }
+        $sale = $payment->sale;
+        $amount = $this->money($payment->amount);
+        if (bccomp($amount, '0', 2) <= 0) {
+            return;
+        }
+        $arAccount = $this->accounting->mappingAccount($tenant, AccountMapping::ACCOUNTS_RECEIVABLE, $sale->branch_id);
+        if ($payment->payment_method === 'advance') {
+            $debitAccount = $this->accounting->mappingAccount($tenant, AccountMapping::CUSTOMER_ADVANCES, $sale->branch_id);
+        } else {
+            $debitAccount = $this->moneyAccount($tenant, $payment->payment_method, $sale->branch_id);
+        }
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $sale->branch_id, 'entry_date' => $payment->paid_at->toDateString(),
+            'type' => JournalEntry::PAYMENT, 'source_type' => SalePayment::class, 'source_id' => $payment->id,
+            'description' => 'Customer payment for '.$sale->invoice_no,
+            'lines' => [
+                ['account_id' => $debitAccount->id, 'branch_id' => $sale->branch_id, 'debit' => (float) $amount, 'credit' => 0, 'customer_id' => $sale->customer_id, 'description' => 'Payment '.$sale->invoice_no],
+                ['account_id' => $arAccount->id, 'branch_id' => $sale->branch_id, 'debit' => 0, 'credit' => (float) $amount, 'customer_id' => $sale->customer_id, 'description' => 'Payment '.$sale->invoice_no],
+            ],
+        ], 'sale-payment:'.$payment->id);
+    }
+
+    /** Sale cancellation: reverse revenue/VAT, redirecting the paid portion to customer advances (credit held), plus COGS reversal. */
+    public function postSaleCancellation(Sale $sale, User $actor): void
+    {
+        $tenant = $sale->tenant;
+        if (! $this->accountingEnabled($tenant)) {
+            return;
+        }
+        if (! $this->journals->findPostedForSource($tenant, Sale::class, $sale->id, JournalEntry::SALE)) {
+            return; // Never posted originally: nothing to cancel in the GL.
+        }
+        $grandTotal = $this->money($sale->grand_total);
+        $taxTotal = $this->money($sale->tax_total);
+        $revenue = bcsub($grandTotal, $taxTotal, 2);
+        $paid = $this->money($sale->paid);
+        $due = bcsub(bcsub($grandTotal, $this->money($sale->returned_total), 2), $paid, 2);
+        if (bccomp($due, '0', 2) < 0) {
+            $due = '0';
+        }
+        $revenueAccount = $this->accounting->mappingAccount($tenant, AccountMapping::SALES_REVENUE, $sale->branch_id);
+        $arAccount = $this->accounting->mappingAccount($tenant, AccountMapping::ACCOUNTS_RECEIVABLE, $sale->branch_id);
+        $advancesAccount = $this->accounting->mappingAccount($tenant, AccountMapping::CUSTOMER_ADVANCES, $sale->branch_id);
+        $lines = [];
+        if (bccomp($revenue, '0', 2) > 0) {
+            $lines[] = ['account_id' => $revenueAccount->id, 'branch_id' => $sale->branch_id, 'debit' => (float) $revenue, 'credit' => 0, 'description' => 'Cancelled sale '.$sale->invoice_no];
+        }
+        if (bccomp($taxTotal, '0', 2) > 0) {
+            $vatAccount = $this->accounting->mappingAccount($tenant, AccountMapping::VAT_PAYABLE, $sale->branch_id);
+            $lines[] = ['account_id' => $vatAccount->id, 'branch_id' => $sale->branch_id, 'debit' => (float) $taxTotal, 'credit' => 0, 'description' => 'Cancelled sale '.$sale->invoice_no];
+        }
+        if (bccomp($due, '0', 2) > 0) {
+            $lines[] = ['account_id' => $arAccount->id, 'branch_id' => $sale->branch_id, 'debit' => 0, 'credit' => (float) $due, 'customer_id' => $sale->customer_id, 'description' => 'Cancelled sale '.$sale->invoice_no];
+        }
+        if (bccomp($paid, '0', 2) > 0) {
+            $lines[] = ['account_id' => $advancesAccount->id, 'branch_id' => $sale->branch_id, 'debit' => 0, 'credit' => (float) $paid, 'customer_id' => $sale->customer_id, 'description' => 'Credit held for cancelled sale '.$sale->invoice_no];
+        }
+        if (count($lines) >= 2) {
+            $this->journals->postOnce($tenant, $actor, [
+                'branch_id' => $sale->branch_id, 'entry_date' => now()->toDateString(),
+                'type' => JournalEntry::SALE, 'source_type' => Sale::class, 'source_id' => $sale->id,
+                'description' => 'Cancellation of sale '.$sale->invoice_no, 'lines' => $lines,
+            ], 'sale-cancel:'.$sale->id.':main');
+        }
+
+        $cogs = '0';
+        foreach ($sale->items as $item) {
+            $cogs = bcadd($cogs, number_format((float) $item->base_quantity * (float) $item->unit_cost, 2, '.', ''), 2);
+        }
+        if (bccomp($cogs, '0', 2) > 0) {
+            $cogsAccount = $this->accounting->mappingAccount($tenant, AccountMapping::COGS, $sale->branch_id);
+            $inventoryAccount = $this->accounting->mappingAccount($tenant, AccountMapping::INVENTORY, $sale->branch_id);
+            $this->journals->postOnce($tenant, $actor, [
+                'branch_id' => $sale->branch_id, 'entry_date' => now()->toDateString(),
+                'type' => JournalEntry::SALE, 'source_type' => Sale::class, 'source_id' => $sale->id,
+                'description' => 'COGS reversal for cancelled sale '.$sale->invoice_no,
+                'lines' => [
+                    ['account_id' => $inventoryAccount->id, 'branch_id' => $sale->branch_id, 'debit' => (float) $cogs, 'credit' => 0, 'description' => 'COGS reversal '.$sale->invoice_no],
+                    ['account_id' => $cogsAccount->id, 'branch_id' => $sale->branch_id, 'debit' => 0, 'credit' => (float) $cogs, 'description' => 'COGS reversal '.$sale->invoice_no],
+                ],
+            ], 'sale-cancel:'.$sale->id.':cogs');
+        }
+    }
+
+    /** Sales return: Dr Sales Return / Cr AR (due part) + Cr Cash/Bank or Advances (paid part); restock reverses COGS. */
+    public function postSaleReturn(SaleReturn $return, User $actor): void
+    {
+        $tenant = $return->sale->tenant;
+        if (! $this->accountingEnabled($tenant)) {
+            return;
+        }
+        $sale = $return->sale;
+        $total = $this->money($return->total_value);
+        $refund = $this->money($return->refund_amount);
+        $storeCredit = $this->money($return->store_credit_amount);
+        // The return first reduces dues: recover the pre-return due from
+        // the stored totals (which already include this return and its
+        // refund row), then the remainder is what was already paid.
+        $dueBefore = max(0, (float) $sale->grand_total - (float) $sale->returned_total - (float) $sale->paid + (float) $return->total_value - (float) $return->refund_amount);
+        $dueReduction = $this->money(min((float) $total, $dueBefore));
+        $remainder = bcsub($total, $dueReduction, 2);
+
+        $returnAccount = $this->accounting->mappingAccount($tenant, AccountMapping::SALES_RETURN, $sale->branch_id);
+        $arAccount = $this->accounting->mappingAccount($tenant, AccountMapping::ACCOUNTS_RECEIVABLE, $sale->branch_id);
+        $advancesAccount = $this->accounting->mappingAccount($tenant, AccountMapping::CUSTOMER_ADVANCES, $sale->branch_id);
+        $lines = [
+            ['account_id' => $returnAccount->id, 'branch_id' => $sale->branch_id, 'debit' => (float) $total, 'credit' => 0, 'customer_id' => $sale->customer_id, 'description' => 'Sales return '.$return->return_no],
+        ];
+        if (bccomp($dueReduction, '0', 2) > 0) {
+            $lines[] = ['account_id' => $arAccount->id, 'branch_id' => $sale->branch_id, 'debit' => 0, 'credit' => (float) $dueReduction, 'customer_id' => $sale->customer_id, 'description' => 'Return '.$return->return_no];
+        }
+        if ($return->refund_method === 'exchange_settlement') {
+            if (bccomp($remainder, '0', 2) > 0) {
+                $lines[] = ['account_id' => $advancesAccount->id, 'branch_id' => $sale->branch_id, 'debit' => 0, 'credit' => (float) $remainder, 'customer_id' => $sale->customer_id, 'description' => 'Exchange credit '.$return->return_no];
+            }
+        } else {
+            if (bccomp($refund, '0', 2) > 0) {
+                $moneyAccount = $this->moneyAccount($tenant, $return->refund_method, $sale->branch_id);
+                $lines[] = ['account_id' => $moneyAccount->id, 'branch_id' => $sale->branch_id, 'debit' => 0, 'credit' => (float) $refund, 'customer_id' => $sale->customer_id, 'description' => 'Refund '.$return->return_no];
+            }
+            if (bccomp($storeCredit, '0', 2) > 0) {
+                $lines[] = ['account_id' => $advancesAccount->id, 'branch_id' => $sale->branch_id, 'debit' => 0, 'credit' => (float) $storeCredit, 'customer_id' => $sale->customer_id, 'description' => 'Store credit '.$return->return_no];
+            }
+        }
+        if (count($lines) >= 2) {
+            $this->journals->postOnce($tenant, $actor, [
+                'branch_id' => $sale->branch_id, 'entry_date' => now()->toDateString(),
+                'type' => JournalEntry::RETURN, 'source_type' => SaleReturn::class, 'source_id' => $return->id,
+                'description' => 'Sales return '.$return->return_no, 'lines' => $lines,
+            ], 'sale-return:'.$return->id.':main');
+        }
+
+        // Restock only: Dr Inventory / Cr COGS at original snapshot costs.
+        // Damaged (non-restocked) goods never increase inventory.
+        $restockValue = '0';
+        foreach ($return->items as $returnItem) {
+            if (! $returnItem->restock) {
+                continue;
+            }
+            $item = $returnItem->saleItem;
+            $restockValue = bcadd($restockValue, number_format((float) $returnItem->base_quantity * (float) $item->unit_cost, 2, '.', ''), 2);
+        }
+        if (bccomp($restockValue, '0', 2) > 0) {
+            $cogsAccount = $this->accounting->mappingAccount($tenant, AccountMapping::COGS, $sale->branch_id);
+            $inventoryAccount = $this->accounting->mappingAccount($tenant, AccountMapping::INVENTORY, $sale->branch_id);
+            $this->journals->postOnce($tenant, $actor, [
+                'branch_id' => $sale->branch_id, 'entry_date' => now()->toDateString(),
+                'type' => JournalEntry::RETURN, 'source_type' => SaleReturn::class, 'source_id' => $return->id,
+                'description' => 'Restock from return '.$return->return_no,
+                'lines' => [
+                    ['account_id' => $inventoryAccount->id, 'branch_id' => $sale->branch_id, 'debit' => (float) $restockValue, 'credit' => 0, 'description' => 'Restock '.$return->return_no],
+                    ['account_id' => $cogsAccount->id, 'branch_id' => $sale->branch_id, 'debit' => 0, 'credit' => (float) $restockValue, 'description' => 'Restock '.$return->return_no],
+                ],
+            ], 'sale-return:'.$return->id.':restock');
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Purchases
+    // ------------------------------------------------------------------
+
+    /** Goods receipt: Dr Inventory / Cr Accounts Payable for the received value (discount/tax allocated by quantity). */
+    public function postPurchaseReceipt(PurchaseReceipt $receipt, User $actor): void
+    {
+        $tenant = $receipt->purchase->tenant;
+        if (! $this->accountingEnabled($tenant)) {
+            return;
+        }
+        $purchase = $receipt->purchase;
+        $value = $this->receivedValue($purchase, $receipt);
+        if (bccomp($value, '0', 2) <= 0) {
+            return;
+        }
+        $inventoryAccount = $this->accounting->mappingAccount($tenant, AccountMapping::INVENTORY, $purchase->branch_id);
+        $apAccount = $this->accounting->mappingAccount($tenant, AccountMapping::ACCOUNTS_PAYABLE, $purchase->branch_id);
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $purchase->branch_id, 'entry_date' => $receipt->received_at?->toDateString() ?? now()->toDateString(),
+            'type' => JournalEntry::PURCHASE, 'source_type' => PurchaseReceipt::class, 'source_id' => $receipt->id,
+            'description' => 'Goods received: '.$purchase->reference,
+            'lines' => [
+                ['account_id' => $inventoryAccount->id, 'branch_id' => $purchase->branch_id, 'debit' => (float) $value, 'credit' => 0, 'supplier_id' => $purchase->supplier_id, 'description' => 'Receipt '.$receipt->receipt_no],
+                ['account_id' => $apAccount->id, 'branch_id' => $purchase->branch_id, 'debit' => 0, 'credit' => (float) $value, 'supplier_id' => $purchase->supplier_id, 'description' => 'Receipt '.$receipt->receipt_no],
+            ],
+        ], 'purchase-receipt:'.$receipt->id);
+    }
+
+    /** Received value: line totals allocated by received quantity; a completing receipt absorbs rounding to the PO total. */
+    private function receivedValue(Purchase $purchase, PurchaseReceipt $receipt): string
+    {
+        $value = '0';
+        $items = $receipt->items()->with('purchaseItem')->get();
+        foreach ($items as $item) {
+            $poItem = $item->purchaseItem;
+            $share = (float) $poItem->quantity > 0 ? (float) $item->quantity / (float) $poItem->quantity : 0;
+            $value = bcadd($value, number_format((float) $poItem->line_total * $share, 2, '.', ''), 2);
+        }
+        $purchase->refresh();
+        if ($purchase->status === Purchase::RECEIVED) {
+            $already = $this->alreadyReceivedValue($purchase, $receipt->id);
+            $remaining = bcsub($this->money($purchase->grand_total), $already, 2);
+            if (bccomp($remaining, '0', 2) > 0) {
+                return $remaining;
+            }
+        }
+
+        return $value;
+    }
+
+    private function alreadyReceivedValue(Purchase $purchase, int $excludeReceiptId): string
+    {
+        $total = '0';
+        $entries = JournalEntry::where('tenant_id', $purchase->tenant_id)
+            ->where('source_type', PurchaseReceipt::class)
+            ->where('status', JournalEntry::POSTED)
+            ->whereHas('lines', fn ($q) => $q->where('supplier_id', $purchase->supplier_id))
+            ->get();
+        foreach ($entries as $entry) {
+            $receipt = PurchaseReceipt::find($entry->source_id);
+            if (! $receipt || $receipt->id === $excludeReceiptId || $receipt->purchase_id !== $purchase->id) {
+                continue;
+            }
+            foreach ($entry->lines as $line) {
+                $total = bcadd($total, number_format((float) $line->debit, 2, '.', ''), 2);
+            }
+        }
+
+        return $total;
+    }
+
+    /** Supplier payment: Dr AP / Cr Cash-Bank; method 'advance' applies a recorded supplier advance instead. */
+    public function postPurchasePayment(PurchasePayment $payment, User $actor): void
+    {
+        $tenant = $payment->purchase->tenant;
+        if (! $this->accountingEnabled($tenant)) {
+            return;
+        }
+        $purchase = $payment->purchase;
+        $amount = $this->money($payment->amount);
+        if (bccomp($amount, '0', 2) <= 0) {
+            return;
+        }
+        $apAccount = $this->accounting->mappingAccount($tenant, AccountMapping::ACCOUNTS_PAYABLE, $purchase->branch_id);
+        if ($payment->payment_method === 'advance') {
+            $creditAccount = $this->accounting->mappingAccount($tenant, AccountMapping::SUPPLIER_ADVANCES, $purchase->branch_id);
+        } else {
+            $creditAccount = $this->moneyAccount($tenant, $payment->payment_method, $purchase->branch_id);
+        }
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $purchase->branch_id, 'entry_date' => $payment->paid_at->toDateString(),
+            'type' => JournalEntry::PAYMENT, 'source_type' => PurchasePayment::class, 'source_id' => $payment->id,
+            'description' => 'Supplier payment for '.$purchase->reference,
+            'lines' => [
+                ['account_id' => $apAccount->id, 'branch_id' => $purchase->branch_id, 'debit' => (float) $amount, 'credit' => 0, 'supplier_id' => $purchase->supplier_id, 'description' => 'Payment '.$purchase->reference],
+                ['account_id' => $creditAccount->id, 'branch_id' => $purchase->branch_id, 'debit' => 0, 'credit' => (float) $amount, 'supplier_id' => $purchase->supplier_id, 'description' => 'Payment '.$purchase->reference],
+            ],
+        ], 'purchase-payment:'.$payment->id);
+    }
+
+    /** Return to supplier: Dr AP / Cr Inventory at the original purchase cost. */
+    public function postPurchaseReturn(PurchaseReturn $return, User $actor): void
+    {
+        $tenant = $return->purchase->tenant;
+        if (! $this->accountingEnabled($tenant)) {
+            return;
+        }
+        $purchase = $return->purchase;
+        $value = $this->money($return->total_value);
+        if (bccomp($value, '0', 2) <= 0) {
+            return;
+        }
+        $apAccount = $this->accounting->mappingAccount($tenant, AccountMapping::ACCOUNTS_PAYABLE, $purchase->branch_id);
+        $inventoryAccount = $this->accounting->mappingAccount($tenant, AccountMapping::INVENTORY, $purchase->branch_id);
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $purchase->branch_id, 'entry_date' => now()->toDateString(),
+            'type' => JournalEntry::RETURN, 'source_type' => PurchaseReturn::class, 'source_id' => $return->id,
+            'description' => 'Return to supplier: '.$purchase->reference,
+            'lines' => [
+                ['account_id' => $apAccount->id, 'branch_id' => $purchase->branch_id, 'debit' => (float) $value, 'credit' => 0, 'supplier_id' => $purchase->supplier_id, 'description' => 'Return '.$return->return_no],
+                ['account_id' => $inventoryAccount->id, 'branch_id' => $purchase->branch_id, 'debit' => 0, 'credit' => (float) $value, 'supplier_id' => $purchase->supplier_id, 'description' => 'Return '.$return->return_no],
+            ],
+        ], 'purchase-return:'.$return->id);
+    }
+
+    // ------------------------------------------------------------------
+    // Expenses, cash/bank, registers, advances
+    // ------------------------------------------------------------------
+
+    /** Paid expense: Dr expense account / Cr cash-bank account; unpaid (payable) expense: Dr expense / Cr AP. */
+    public function postExpense(Expense $expense, User $actor): void
+    {
+        $tenant = $expense->tenant;
+        if (! $this->accountingEnabled($tenant)) {
+            return;
+        }
+        $amount = $this->money($expense->amount);
+        if (bccomp($amount, '0', 2) <= 0) {
+            return;
+        }
+        $expenseAccount = $expense->category->account;
+        if ($expense->payment_status === 'paid' && $expense->cash_bank_account_id) {
+            $creditAccount = $expense->cashBankAccount->account;
+        } else {
+            $creditAccount = $this->accounting->mappingAccount($tenant, AccountMapping::ACCOUNTS_PAYABLE, $expense->branch_id);
+        }
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $expense->branch_id, 'entry_date' => $expense->expense_date->toDateString(),
+            'type' => JournalEntry::EXPENSE, 'source_type' => Expense::class, 'source_id' => $expense->id,
+            'description' => 'Expense: '.$expense->title,
+            'lines' => [
+                ['account_id' => $expenseAccount->id, 'branch_id' => $expense->branch_id, 'debit' => (float) $amount, 'credit' => 0, 'supplier_id' => $expense->supplier_id, 'description' => $expense->title],
+                ['account_id' => $creditAccount->id, 'branch_id' => $expense->branch_id, 'debit' => 0, 'credit' => (float) $amount, 'supplier_id' => $expense->supplier_id, 'description' => $expense->title],
+            ],
+        ], 'expense:'.$expense->id);
+    }
+
+    /**
+     * Pay an already-accrued expense: clear the payable created by the
+     * accrual journal. Dr Accounts Payable / Cr Cash-Bank.
+     */
+    public function postExpensePayment(Expense $expense, User $actor): void
+    {
+        $tenant = $expense->tenant;
+        if (! $this->accountingEnabled($tenant)) {
+            return;
+        }
+        $amount = $this->money($expense->amount);
+        if (bccomp($amount, '0', 2) <= 0 || ! $expense->cash_bank_account_id) {
+            return;
+        }
+        $apAccount = $this->accounting->mappingAccount($tenant, AccountMapping::ACCOUNTS_PAYABLE, $expense->branch_id);
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $expense->branch_id, 'entry_date' => ($expense->paid_at ?? now())->toDateString(),
+            'type' => JournalEntry::EXPENSE, 'source_type' => Expense::class, 'source_id' => $expense->id,
+            'description' => 'Expense payment: '.$expense->title,
+            'lines' => [
+                ['account_id' => $apAccount->id, 'branch_id' => $expense->branch_id, 'debit' => (float) $amount, 'credit' => 0, 'supplier_id' => $expense->supplier_id, 'description' => $expense->title],
+                ['account_id' => $expense->cashBankAccount->account_id, 'branch_id' => $expense->branch_id, 'debit' => 0, 'credit' => (float) $amount, 'supplier_id' => $expense->supplier_id, 'description' => $expense->title],
+            ],
+        ], 'expense-pay:'.$expense->id);
+    }
+
+    /**
+     * Generic cash/bank journal. $lines are already resolved by the
+     * caller (CashBankService); this only gates on the entitlement and
+     * posts idempotently.
+     */
+    public function postCashBank(Tenant $tenant, User $actor, array $data, string $idempotencyKey): ?JournalEntry
+    {
+        if (! $this->accountingEnabled($tenant)) {
+            return null;
+        }
+
+        return $this->journals->postOnce($tenant, $actor, $data, $idempotencyKey);
+    }
+
+    /** Register closing difference only: shortage Dr expense / Cr Cash; overage Dr Cash / Cr Other Income. */
+    public function postRegisterDifference(RegisterSession $session, User $actor): void
+    {
+        $tenant = $session->tenant;
+        if (! $this->accountingEnabled($tenant)) {
+            return;
+        }
+        $difference = $this->money($session->difference ?? 0);
+        if (bccomp($difference, '0', 2) === 0) {
+            return;
+        }
+        $cashAccount = $this->accounting->mappingAccount($tenant, AccountMapping::CASH, $session->branch_id);
+        if (bccomp($difference, '0', 2) < 0) {
+            $shortage = $this->accounting->mappingAccount($tenant, AccountMapping::CASH_SHORTAGE_EXPENSE, $session->branch_id);
+            $lines = [
+                ['account_id' => $shortage->id, 'branch_id' => $session->branch_id, 'debit' => (float) bcmul($difference, '-1', 2), 'credit' => 0, 'description' => 'Cash shortage, register #'.$session->id],
+                ['account_id' => $cashAccount->id, 'branch_id' => $session->branch_id, 'debit' => 0, 'credit' => (float) bcmul($difference, '-1', 2), 'description' => 'Cash shortage, register #'.$session->id],
+            ];
+        } else {
+            $income = $this->accounting->mappingAccount($tenant, AccountMapping::CASH_OVERAGE_INCOME, $session->branch_id);
+            $lines = [
+                ['account_id' => $cashAccount->id, 'branch_id' => $session->branch_id, 'debit' => (float) $difference, 'credit' => 0, 'description' => 'Cash overage, register #'.$session->id],
+                ['account_id' => $income->id, 'branch_id' => $session->branch_id, 'debit' => 0, 'credit' => (float) $difference, 'description' => 'Cash overage, register #'.$session->id],
+            ];
+        }
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $session->branch_id, 'entry_date' => $session->closed_at?->toDateString() ?? now()->toDateString(),
+            'type' => JournalEntry::REGISTER, 'source_type' => RegisterSession::class, 'source_id' => $session->id,
+            'description' => 'Register closing difference #'.$session->id, 'lines' => $lines,
+        ], 'register:'.$session->id.':diff');
+    }
+
+    /** Validate an advance-application payment against the recorded advance balance. */
+    public function assertAdvanceSufficient(Tenant $tenant, string $kind, int $partyId, float $amount): void
+    {
+        $balance = $kind === 'customer'
+            ? $this->accounting->customerAdvanceBalance($tenant, \App\Models\Customer::where('tenant_id', $tenant->id)->findOrFail($partyId))
+            : $this->accounting->supplierAdvanceBalance($tenant, \App\Models\Supplier::where('tenant_id', $tenant->id)->findOrFail($partyId));
+        if ($amount > $balance + 0.005) {
+            throw ValidationException::withMessages(['amount' => 'The recorded advance balance ('.number_format($balance, 2).') is less than this payment. Record the advance first.']);
+        }
+    }
+
+    public function cashBankAccountForMethod(Tenant $tenant, string $method, int $branchId = 0): CashBankAccount
+    {
+        $account = $this->moneyAccount($tenant, $method, $branchId);
+
+        return CashBankAccount::where('tenant_id', $tenant->id)->where('account_id', $account->id)->first()
+            ?? CashBankAccount::where('tenant_id', $tenant->id)->where('type', $method === 'cash' ? 'cash' : 'bank')->where('is_active', true)->orderBy('id')->first()
+            ?? throw new ValidationException(['account_mapping' => 'No cash/bank account is set up for this payment method.']);
+    }
+}

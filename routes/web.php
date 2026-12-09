@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccountingExportController;
 use App\Http\Controllers\Admin\AdminDashboardController;
 use App\Http\Controllers\Admin\BusinessCreateController;
 use App\Http\Controllers\Admin\SubscriptionAdminController;
@@ -118,6 +119,22 @@ Route::middleware(['auth', 'tenant', 'verified', 'subscription.usable'])->prefix
     });
     Route::middleware('entitled:module,reports')->group(function (): void {
         Route::get('/reports', fn () => view('app.reports'))->name('reports');
+    });
+    Route::middleware('entitled:module,expenses')->group(function (): void {
+        Route::get('/expenses', fn () => view('app.expenses'))->name('expenses');
+    });
+    Route::middleware('entitled:module,accounting')->group(function (): void {
+        Route::get('/accounting', fn () => view('app.accounting'))->name('accounting');
+        Route::get('/accounting/chart', fn () => view('app.accounting-chart'))->name('accounting.chart');
+        Route::get('/accounting/journals', fn () => view('app.accounting-journals'))->name('accounting.journals');
+        Route::get('/accounting/ledger', fn () => view('app.accounting-ledger'))->name('accounting.ledger');
+        Route::get('/accounting/reports', fn () => view('app.accounting-reports'))->name('accounting.reports');
+        Route::get('/accounting/cash-bank', fn () => view('app.cash-bank'))->name('accounting.cash-bank');
+        Route::get('/accounting/receivables', fn () => view('app.receivables'))->name('accounting.receivables');
+        Route::get('/accounting/payables', fn () => view('app.payables'))->name('accounting.payables');
+        Route::get('/accounting/settings', fn () => view('app.accounting-settings'))->name('accounting.settings');
+        Route::get('/accounting/export', [AccountingExportController::class, 'export'])->name('accounting.export');
+        Route::get('/accounting/expenses/{expense}/attachment', [AccountingExportController::class, 'expenseAttachment'])->name('accounting.expense-attachment');
     });
 });
 

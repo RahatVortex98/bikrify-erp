@@ -10,7 +10,7 @@ class PurchasePayment extends Model
 {
     use HasFactory, BelongsToTenant;
 
-    public const METHODS = ['cash', 'bank', 'bkash', 'nagad', 'card', 'other'];
+    public const METHODS = ['cash', 'bank', 'bkash', 'nagad', 'card', 'advance', 'other'];
 
     protected $fillable = [
         'tenant_id', 'purchase_id', 'supplier_id', 'branch_id', 'amount',

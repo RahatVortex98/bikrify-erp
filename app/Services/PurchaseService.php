@@ -33,6 +33,7 @@ final class PurchaseService
     public function __construct(
         private EntitlementService $entitlements,
         private InventoryService $inventory,
+        private AccountingPostingService $posting,
     ) {}
 
     // ------------------------------------------------------------------
@@ -304,6 +305,10 @@ final class PurchaseService
             }
             $this->refreshStatus($purchase);
 
+            // Accounting: Dr Inventory / Cr Accounts Payable, in the
+            // same transaction — a failed posting rolls back the receipt.
+            $this->posting->postPurchaseReceipt($receipt->fresh(), $actor);
+
             AuditService::log('purchase.received', $purchase->tenant_id, $actor, Purchase::class, $purchase->id, null, [
                 'reference' => $purchase->reference, 'receipt_no' => $receipt->receipt_no, 'lines' => count($prepared),
             ]);
@@ -427,6 +432,9 @@ final class PurchaseService
             }
             $this->recalcTotals($purchase);
 
+            // Accounting: Dr Accounts Payable / Cr Inventory at original cost.
+            $this->posting->postPurchaseReturn($return->fresh(), $actor);
+
             AuditService::log('purchase.returned', $purchase->tenant_id, $actor, Purchase::class, $purchase->id, null, [
                 'reference' => $purchase->reference, 'return_no' => $return->return_no, 'total_value' => $totalValue,
             ]);
@@ -483,6 +491,9 @@ final class PurchaseService
             if (! in_array($method, PurchasePayment::METHODS, true)) {
                 throw ValidationException::withMessages(['payment_method' => 'Unknown payment method.']);
             }
+            if ($method === 'advance') {
+                $this->posting->assertAdvanceSufficient($purchase->tenant, 'supplier', $purchase->supplier_id, $amount);
+            }
 
             $payment = PurchasePayment::create([
                 'tenant_id' => $purchase->tenant_id, 'purchase_id' => $purchase->id,
@@ -493,6 +504,10 @@ final class PurchaseService
                 'idempotency_key' => $data['idempotency_key'] ?? null,
             ]);
             $this->recalcTotals($purchase);
+
+            // Accounting: Dr Accounts Payable / Cr Cash-Bank (or Cr
+            // Supplier Advances when applying a recorded advance).
+            $this->posting->postPurchasePayment($payment->fresh(), $actor);
 
             AuditService::log('purchase.payment', $purchase->tenant_id, $actor, Purchase::class, $purchase->id, null, [
                 'reference' => $purchase->reference, 'amount' => $amount, 'method' => $method,

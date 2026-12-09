@@ -13,7 +13,7 @@ class SalePayment extends Model
     public const PAYMENT = 'payment';
     public const REFUND = 'refund';
 
-    public const METHODS = ['cash', 'card', 'bank', 'bkash', 'nagad', 'store_credit', 'other'];
+    public const METHODS = ['cash', 'card', 'bank', 'bkash', 'nagad', 'store_credit', 'advance', 'other'];
 
     protected $fillable = [
         'tenant_id', 'sale_id', 'kind', 'amount', 'payment_method',

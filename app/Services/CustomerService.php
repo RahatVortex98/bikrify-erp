@@ -21,7 +21,11 @@ use Illuminate\Validation\ValidationException;
  */
 final class CustomerService
 {
-    public function __construct(private SaleService $sales) {}
+    public function __construct(
+        private SaleService $sales,
+        private AccountingService $accounting,
+        private JournalService $journals,
+    ) {}
 
     public function customersQuery(Tenant $tenant, array $filters = []): Builder
     {
@@ -46,24 +50,31 @@ final class CustomerService
         if ($code !== null && Customer::where('tenant_id', $tenant->id)->whereRaw('upper(code) = ?', [$code])->exists()) {
             throw ValidationException::withMessages(['code' => 'This customer code is already used in your business.']);
         }
-        $customer = Customer::create([
-            'tenant_id' => $tenant->id, 'code' => $code, 'name' => trim((string) $data['name']),
-            'email' => $data['email'] ?? null, 'phone' => $data['phone'] ?? null,
-            'address' => $data['address'] ?? null, 'city' => $data['city'] ?? null,
-            'credit_limit' => $data['credit_limit'] ?? 0, 'opening_balance' => $data['opening_balance'] ?? 0,
-            'notes' => $data['notes'] ?? null, 'status' => $data['status'] ?? 'active',
-        ]);
-        if ($code === null) {
-            $customer->update(['code' => 'CUS-'.str_pad((string) $customer->id, 5, '0', STR_PAD_LEFT)]);
-        }
-        AuditService::log('customer.created', $tenant->id, $actor, Customer::class, $customer->id, null, $customer->only(['code', 'name']));
 
-        return $customer->fresh();
+        return DB::transaction(function () use ($tenant, $actor, $data, $code) {
+            $customer = Customer::create([
+                'tenant_id' => $tenant->id, 'code' => $code, 'name' => trim((string) $data['name']),
+                'email' => $data['email'] ?? null, 'phone' => $data['phone'] ?? null,
+                'address' => $data['address'] ?? null, 'city' => $data['city'] ?? null,
+                'credit_limit' => $data['credit_limit'] ?? 0, 'opening_balance' => $data['opening_balance'] ?? 0,
+                'notes' => $data['notes'] ?? null, 'status' => $data['status'] ?? 'active',
+            ]);
+            if ($code === null) {
+                $customer->update(['code' => 'CUS-'.str_pad((string) $customer->id, 5, '0', STR_PAD_LEFT)]);
+            }
+            // Opening balance enters the GL once (Dr AR / Cr Retained
+            // Earnings) when accounting is enabled, in this transaction.
+            $this->accounting->postPartyOpeningBalance($tenant, $actor, $customer->fresh(), (float) $customer->opening_balance, $this->journals);
+            AuditService::log('customer.created', $tenant->id, $actor, Customer::class, $customer->id, null, $customer->only(['code', 'name']));
+
+            return $customer->fresh();
+        });
     }
 
     public function updateCustomer(Customer $customer, User $actor, array $data): Customer
     {
         $before = $customer->only(['code', 'name', 'credit_limit', 'status']);
+        $oldOpening = (float) $customer->opening_balance;
         if (isset($data['code'])) {
             $code = trim((string) $data['code']) !== '' ? strtoupper(trim((string) $data['code'])) : null;
             if ($code !== null && Customer::where('tenant_id', $customer->tenant_id)->where('id', '!=', $customer->id)
@@ -72,10 +83,17 @@ final class CustomerService
             }
             $data['code'] = $code;
         }
-        $customer->update($data);
-        AuditService::log('customer.updated', $customer->tenant_id, $actor, Customer::class, $customer->id, $before, $customer->fresh()->only(['code', 'name', 'credit_limit', 'status']));
 
-        return $customer->fresh();
+        return DB::transaction(function () use ($customer, $actor, $data, $before, $oldOpening) {
+            $customer->update($data);
+            $fresh = $customer->fresh();
+            if (array_key_exists('opening_balance', $data)) {
+                $this->accounting->postOpeningBalanceDelta($customer->tenant, $actor, $fresh, $oldOpening, (float) $fresh->opening_balance, $this->journals);
+            }
+            AuditService::log('customer.updated', $customer->tenant_id, $actor, Customer::class, $customer->id, $before, $fresh->only(['code', 'name', 'credit_limit', 'status']));
+
+            return $fresh;
+        });
     }
 
     public function deleteCustomer(Customer $customer, User $actor): void

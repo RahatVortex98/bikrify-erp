@@ -57,6 +57,20 @@
             @if($ent && $ent->moduleEnabled($navTenant, 'reports'))
                 <a href="{{ route('app.reports') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Sales Reports</a>
             @endif
+            @if($ent && $ent->moduleEnabled($navTenant, 'expenses'))
+                <a href="{{ route('app.expenses') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Expenses</a>
+            @endif
+            @if($ent && $ent->moduleEnabled($navTenant, 'accounting'))
+                <a href="{{ route('app.accounting') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Accounting</a>
+                <a href="{{ route('app.accounting.chart') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Chart of Accounts</a>
+                <a href="{{ route('app.accounting.journals') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Journal Entries</a>
+                <a href="{{ route('app.accounting.ledger') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">General Ledger</a>
+                <a href="{{ route('app.accounting.reports') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Financial Reports</a>
+                <a href="{{ route('app.accounting.cash-bank') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Cash &amp; Bank</a>
+                <a href="{{ route('app.accounting.receivables') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Receivables</a>
+                <a href="{{ route('app.accounting.payables') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Payables</a>
+                <a href="{{ route('app.accounting.settings') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Accounting Settings</a>
+            @endif
             <a href="{{ route('app.onboarding') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Onboarding</a>
             <a href="{{ route('app.settings') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Business Settings</a>
             <a href="{{ route('app.billing.history') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Billing History</a>

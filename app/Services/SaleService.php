@@ -43,6 +43,7 @@ final class SaleService
     public function __construct(
         private EntitlementService $entitlements,
         private InventoryService $inventory,
+        private AccountingPostingService $posting,
     ) {}
 
     // ------------------------------------------------------------------
@@ -542,6 +543,10 @@ final class SaleService
             ]);
             $this->recordCashMovements($sale->fresh(), $actor);
 
+            // Accounting: revenue/VAT/AR/cash + COGS journals, in the
+            // same transaction — a failed posting rolls back checkout.
+            $this->posting->postSale($sale->fresh(), $actor);
+
             AuditService::log('sale.completed', $tenant->id, $actor, Sale::class, $sale->id, null, [
                 'invoice_no' => $sale->invoice_no, 'grand_total' => (float) $sale->grand_total,
                 'paid' => (float) $sale->paid, 'due' => (float) $sale->due,
@@ -614,13 +619,19 @@ final class SaleService
                     throw ValidationException::withMessages(['amount' => 'Store credit used exceeds the customer\'s available credit ('.number_format($available, 2).').']);
                 }
             }
+            if ($method === 'advance') {
+                if (! $sale->customer) {
+                    throw ValidationException::withMessages(['payment_method' => 'Walk-in sales cannot use a recorded customer advance.']);
+                }
+                $this->posting->assertAdvanceSufficient($sale->tenant, 'customer', $sale->customer_id, $amount);
+            }
             if ($amount > $remaining - $totalApplied + 0.005) {
                 if ($method === 'cash') {
                     // Cash over-tender is change, not overpayment.
                     $changeDue += $amount - ($remaining - $totalApplied);
                     $amount = $remaining - $totalApplied;
-                } elseif ($method === 'store_credit') {
-                    // Unspent credit simply stays available.
+                } elseif ($method === 'store_credit' || $method === 'advance') {
+                    // Unspent credit/advance simply stays available.
                     $amount = $remaining - $totalApplied;
                 } else {
                     throw ValidationException::withMessages(['amount' => 'Payment exceeds the amount due ('.number_format($remaining, 2).').']);
@@ -693,13 +704,19 @@ final class SaleService
             $this->recalcSale($sale->fresh());
             $this->recordCashMovements($sale->fresh(), $actor);
 
+            $payment = SalePayment::where('tenant_id', $sale->tenant_id)->where('sale_id', $sale->id)
+                ->orderByDesc('id')->first();
+            // Accounting: Dr Cash/Bank (or Advances) / Cr Accounts Receivable.
+            if ($payment) {
+                $this->posting->postCustomerPayment($payment, $actor);
+            }
+
             AuditService::log('sale.payment', $sale->tenant_id, $actor, Sale::class, $sale->id, null, [
                 'invoice_no' => $sale->invoice_no, 'amount' => (float) ($data['amount'] ?? 0),
                 'method' => $data['payment_method'] ?? 'cash',
             ]);
 
-            return SalePayment::where('tenant_id', $sale->tenant_id)->where('sale_id', $sale->id)
-                ->orderByDesc('id')->first();
+            return $payment;
         });
     }
 
@@ -793,6 +810,11 @@ final class SaleService
                 'status' => Sale::CANCELLED, 'cancelled_at' => now(),
                 'cancelled_by' => $actor->id, 'cancel_reason' => $reason, 'due' => 0,
             ]);
+
+            // Accounting: reverse revenue/VAT (paid portion becomes a
+            // customer advance) and reverse COGS, in this transaction.
+            $this->posting->postSaleCancellation($sale->fresh(), $actor);
+
             AuditService::log('sale.cancelled', $tenant->id, $actor, Sale::class, $sale->id, ['status' => Sale::COMPLETED], [
                 'invoice_no' => $sale->invoice_no, 'reason' => $reason, 'grand_total' => (float) $sale->grand_total,
             ]);
@@ -994,6 +1016,10 @@ final class SaleService
                 'invoice_no' => $sale->invoice_no, 'return_no' => $return->return_no,
                 'total_value' => $totalValue, 'refund_method' => $refundMethod,
             ]);
+
+            // Accounting: Dr Sales Return / Cr AR-or-Cash/Advances, plus
+            // Dr Inventory / Cr COGS for restocked goods only.
+            $this->posting->postSaleReturn($return->fresh(), $actor);
 
             return $return->fresh();
         });

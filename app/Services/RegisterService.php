@@ -18,6 +18,7 @@ use Illuminate\Validation\ValidationException;
  */
 final class RegisterService
 {
+    public function __construct(private AccountingPostingService $posting) {}
     public function openSession(Tenant $tenant, User $actor, array $data): RegisterSession
     {
         BranchAccess::assertCanAccessBranch($actor, (int) $data['branch_id']);
@@ -114,6 +115,10 @@ final class RegisterService
                 'counted_cash' => $counted, 'difference' => round($counted - $expected, 2),
                 'closed_at' => now(), 'notes' => $data['notes'] ?? $session->notes,
             ]);
+            // Accounting: only the closing difference posts (shortage /
+            // overage). Sales and refunds already posted through the
+            // sales flow — posting them again would double-count cash.
+            $this->posting->postRegisterDifference($session->fresh(), $actor);
             AuditService::log('register.closed', $session->tenant_id, $actor, RegisterSession::class, $session->id,
                 ['status' => RegisterSession::OPEN], [
                     'expected_cash' => $expected, 'counted_cash' => $counted,

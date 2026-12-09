@@ -23,6 +23,7 @@ final class TenantService
     public function __construct(
         private SubscriptionService $subscriptions,
         private EntitlementService $entitlements,
+        private AccountingService $accounting,
     ) {}
 
     /**
@@ -69,6 +70,11 @@ final class TenantService
             Role::create(['tenant_id' => $tenant->id, 'name' => 'Cashier', 'slug' => 'cashier', 'is_system' => true]);
 
             $this->subscriptions->startTrial($tenant, $plan);
+
+            // Every tenant starts with the default chart of accounts,
+            // fiscal year and mappings, so automatic postings never
+            // fail on a missing setup. Access remains entitlement-gated.
+            $this->accounting->ensureChartOfAccounts($tenant);
 
             AuditService::log('tenant.registered', $tenant->id, $owner, Tenant::class, $tenant->id, null, ['plan' => $plan->slug, 'industry' => $profile->slug]);
 
