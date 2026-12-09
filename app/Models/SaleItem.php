@@ -11,7 +11,7 @@ class SaleItem extends Model
     use HasFactory, BelongsToTenant;
 
     protected $fillable = [
-        'tenant_id', 'sale_id', 'product_id', 'variant_id', 'unit_name',
+        'tenant_id', 'sale_id', 'product_id', 'prescription_item_id', 'variant_id', 'unit_name',
         'unit_factor', 'quantity', 'base_quantity', 'unit_price', 'unit_cost',
         'discount_amount', 'tax_percent', 'line_total', 'returned_quantity',
         'serial_numbers', 'prescription_ref',

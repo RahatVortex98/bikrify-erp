@@ -29,7 +29,7 @@ class Sale extends Model
         'grand_total', 'paid', 'due', 'returned_total', 'refunded_total',
         'change_due', 'status', 'source', 'register_session_id',
         'exchanged_from_id', 'notes', 'sold_at', 'cancelled_at', 'cancelled_by',
-        'cancel_reason', 'idempotency_key',
+        'cancel_reason', 'idempotency_key', 'prescription_id',
     ];
 
     protected $casts = [
@@ -70,6 +70,11 @@ class Sale extends Model
     public function items()
     {
         return $this->hasMany(SaleItem::class);
+    }
+
+    public function prescription()
+    {
+        return $this->belongsTo(Prescription::class);
     }
 
     public function payments()

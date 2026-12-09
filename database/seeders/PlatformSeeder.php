@@ -134,7 +134,14 @@ class PlatformSeeder extends Seeder
             ['key' => 'hr.view', 'name' => 'View HR', 'module_key' => 'hr'],
             ['key' => 'hr.manage', 'name' => 'Manage HR records', 'module_key' => 'hr'],
             ['key' => 'hr.payroll', 'name' => 'Run and pay payroll', 'module_key' => 'hr'],
+            ['key' => 'pharmacy.view', 'name' => 'View pharmacy', 'module_key' => 'pharmacy'],
             ['key' => 'pharmacy.manage', 'name' => 'Manage pharmacy', 'module_key' => 'pharmacy'],
+            ['key' => 'pharmacy.prescriptions.view', 'name' => 'View prescriptions', 'module_key' => 'pharmacy'],
+            ['key' => 'pharmacy.prescriptions.manage', 'name' => 'Manage prescriptions', 'module_key' => 'pharmacy'],
+            ['key' => 'pharmacy.dispense', 'name' => 'Dispense medicines', 'module_key' => 'pharmacy'],
+            ['key' => 'pharmacy.recall.manage', 'name' => 'Manage batch recalls', 'module_key' => 'pharmacy'],
+            ['key' => 'pharmacy.batch.manage', 'name' => 'Manage batches and quarantine', 'module_key' => 'pharmacy'],
+            ['key' => 'pharmacy.reports', 'name' => 'View pharmacy reports', 'module_key' => 'pharmacy'],
             ['key' => 'settings.manage', 'name' => 'Manage settings', 'module_key' => 'settings'],
         ];
         foreach ($permissions as $perm) {

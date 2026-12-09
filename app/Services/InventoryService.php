@@ -112,6 +112,7 @@ final class InventoryService
             'expiry_date' => $line['expiry_date'] ?? null,
             'cost_price' => $line['unit_cost'] ?? 0,
             'notes' => $line['batch_notes'] ?? null,
+            'manufacturer' => $line['manufacturer'] ?? $product->manufacturer ?? null,
         ]);
 
         return $batch->id;
@@ -122,16 +123,24 @@ final class InventoryService
         return $batchId > 0 ? Batch::find($batchId) : null;
     }
 
-    /** @throws ValidationException when the batch is expired. */
+    /** @throws ValidationException when the batch is expired, quarantined or recalled. */
     public function assertBatchUsable(?Batch $batch, string $movementType): void
     {
-        if (! $batch || ! $batch->isExpired()) {
+        if (! $batch) {
             return;
         }
         // Write-offs and reconciliations may remove expired stock; sales and
         // transfers may never move it as usable stock.
         if (in_array($movementType, [StockMovement::SALE_OUT, StockMovement::TRANSFER_OUT], true)) {
-            throw ValidationException::withMessages(['batch' => "Batch {$batch->batch_number} expired on {$batch->expiry_date->toDateString()} and cannot be sold or transferred."]);
+            if ($batch->isExpired()) {
+                throw ValidationException::withMessages(['batch' => "Batch {$batch->batch_number} expired on {$batch->expiry_date->toDateString()} and cannot be sold or transferred."]);
+            }
+            if ($batch->status === Batch::QUARANTINED) {
+                throw ValidationException::withMessages(['batch' => "Batch {$batch->batch_number} is quarantined and cannot be sold or transferred."]);
+            }
+            if ($batch->status === Batch::RECALLED) {
+                throw ValidationException::withMessages(['batch' => "Batch {$batch->batch_number} has been recalled and cannot be sold or transferred."]);
+            }
         }
     }
 
@@ -164,7 +173,7 @@ final class InventoryService
         return (float) $query->sum(DB::raw('quantity - reserved_quantity'));
     }
 
-    /** FEFO allocation: earliest-expiring usable batch first, unbatched stock last. */
+    /** FEFO allocation: earliest-expiring usable batch first, unbatched stock last. Expired, quarantined and recalled batches are never allocated. */
     public function fefoAllocations(Tenant $tenant, int $branchId, int $warehouseId, Product $product, int $variantId, float $quantity): array
     {
         $balances = StockBalance::where('tenant_id', $tenant->id)
@@ -176,7 +185,7 @@ final class InventoryService
                 if ($balance->batch_id === 0 || ! $balance->batch) {
                     return [2, '9999-12-31'];
                 }
-                if ($balance->batch->isExpired()) {
+                if ($balance->batch->isBlockedForSale()) {
                     return [3, '9999-12-31'];
                 }
 
@@ -189,7 +198,7 @@ final class InventoryService
             if ($remaining <= 0) {
                 break;
             }
-            if ($balance->batch && $balance->batch->isExpired()) {
+            if ($balance->batch && $balance->batch->isBlockedForSale()) {
                 continue;
             }
             $take = min($remaining, $balance->availableQuantity());

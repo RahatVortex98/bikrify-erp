@@ -258,6 +258,12 @@ final class PurchaseService
                     throw ValidationException::withMessages(['quantity' => "Cannot receive more than the remaining ordered quantity for {$item->product->name}."]);
                 }
                 $product = $this->inventory->resolveProduct($purchase->tenant, $item->product_id);
+                // Phase 8: expired goods cannot be received into stock.
+                // Batch numbers, manufacturer and manufacture date flow
+                // through to InventoryService::resolveBatch unchanged.
+                if (! empty($line['expiry_date']) && $line['expiry_date'] < now()->toDateString()) {
+                    throw ValidationException::withMessages(['expiry_date' => "Batch for {$product->name} expired on {$line['expiry_date']} and cannot be received."]);
+                }
                 $batchLine = array_merge($line, ['supplier_id' => $purchase->supplier_id, 'unit_cost' => $line['unit_cost'] ?? $item->unit_cost]);
                 $batchId = $this->inventory->resolveBatch($purchase->tenant, $product, $item->variant_id, $batchLine);
                 $prepared[] = ['item' => $item, 'product' => $product, 'quantity' => $quantity, 'batch_id' => $batchId, 'line' => $line];

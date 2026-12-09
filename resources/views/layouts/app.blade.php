@@ -79,6 +79,15 @@
                 <a href="{{ route('app.hr.payroll') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Payroll</a>
                 <a href="{{ route('app.hr.advances') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Salary Advances</a>
             @endif
+            @if($ent && $ent->moduleEnabled($navTenant, 'pharmacy'))
+                <a href="{{ route('app.pharmacy') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Pharmacy</a>
+                <a href="{{ route('app.pharmacy.medicines') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Medicines</a>
+                <a href="{{ route('app.pharmacy.batches') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Batches</a>
+                <a href="{{ route('app.pharmacy.prescriptions') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Prescriptions</a>
+                <a href="{{ route('app.pharmacy.dispense') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Dispense</a>
+                <a href="{{ route('app.pharmacy.recalls') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Recalls</a>
+                <a href="{{ route('app.pharmacy.reports') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Pharmacy Reports</a>
+            @endif
             <a href="{{ route('app.onboarding') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Onboarding</a>
             <a href="{{ route('app.settings') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Business Settings</a>
             <a href="{{ route('app.billing.history') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Billing History</a>

@@ -8,6 +8,8 @@ use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\HrAccessController;
+use App\Http\Controllers\PharmacyAccessController;
+use App\Http\Controllers\PharmacyExportController;
 use App\Http\Controllers\InvitationAcceptController;
 use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\ProductExportController;
@@ -147,6 +149,19 @@ Route::middleware(['auth', 'tenant', 'verified', 'subscription.usable'])->prefix
         Route::get('/hr/settings', fn () => view('app.hr-settings'))->name('hr.settings');
         Route::get('/hr/payslips/{item}', [HrAccessController::class, 'payslip'])->name('hr.payslip');
         Route::get('/hr/documents/{document}', [HrAccessController::class, 'document'])->name('hr.document');
+    });
+    Route::middleware('entitled:module,pharmacy')->group(function (): void {
+        Route::get('/pharmacy', fn () => view('app.pharmacy'))->name('pharmacy');
+        Route::get('/pharmacy/medicines', fn () => view('app.pharmacy-medicines'))->name('pharmacy.medicines');
+        Route::get('/pharmacy/batches', fn () => view('app.pharmacy-batches'))->name('pharmacy.batches');
+        Route::get('/pharmacy/prescriptions', fn () => view('app.pharmacy-prescriptions'))->name('pharmacy.prescriptions');
+        Route::get('/pharmacy/dispense', fn () => view('app.pharmacy-dispense'))->name('pharmacy.dispense');
+        Route::get('/pharmacy/recalls', fn () => view('app.pharmacy-recalls'))->name('pharmacy.recalls');
+        Route::get('/pharmacy/reports', fn () => view('app.pharmacy-reports'))->name('pharmacy.reports');
+        Route::get('/pharmacy/settings', fn () => view('app.pharmacy-settings'))->name('pharmacy.settings');
+        Route::get('/pharmacy/prescriptions/{prescription}/attachment', [PharmacyAccessController::class, 'prescriptionAttachment'])->name('pharmacy.prescription.attachment');
+        Route::get('/pharmacy/recalls/{recall}/document', [PharmacyAccessController::class, 'recallDocument'])->name('pharmacy.recall.document');
+        Route::get('/pharmacy/export/{report}', [PharmacyExportController::class, 'export'])->name('pharmacy.export');
     });
 });
 

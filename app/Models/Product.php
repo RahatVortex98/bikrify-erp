@@ -81,6 +81,11 @@ class Product extends Model
         return $this->hasMany(Batch::class);
     }
 
+    public function medicineDetail()
+    {
+        return $this->hasOne(MedicineDetail::class);
+    }
+
     public function balances()
     {
         return $this->hasMany(StockBalance::class);

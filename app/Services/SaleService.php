@@ -44,6 +44,7 @@ final class SaleService
         private EntitlementService $entitlements,
         private InventoryService $inventory,
         private AccountingPostingService $posting,
+        private PharmacyService $pharmacy,
     ) {}
 
     // ------------------------------------------------------------------
@@ -479,6 +480,11 @@ final class SaleService
             $sale->update(['subtotal' => $totals['subtotal'], 'discount_total' => $totals['discount_total'], 'tax_total' => $totals['tax_total'], 'grand_total' => $totals['grand_total'], 'total' => $totals['grand_total']]);
 
             $this->assertPrescriptionRules($tenant, $sale);
+
+            // Phase 8: when a prescription record is linked, validate it
+            // authoritatively (verified, in date, remaining quantity)
+            // and record the links before any stock moves.
+            $this->pharmacy?->assertPrescriptionLinks($tenant, $sale, $data, $resolved);
 
             // Release this sale's own hold reservations before deducting,
             // otherwise the reservation would block its own checkout.
@@ -1020,6 +1026,10 @@ final class SaleService
             // Accounting: Dr Sales Return / Cr AR-or-Cash/Advances, plus
             // Dr Inventory / Cr COGS for restocked goods only.
             $this->posting->postSaleReturn($return->fresh(), $actor);
+
+            // Phase 8: release returned quantities back to the linked
+            // prescription so the patient may re-collect them.
+            $this->pharmacy?->releaseReturnedDispensing($return->fresh(), $actor);
 
             return $return->fresh();
         });
