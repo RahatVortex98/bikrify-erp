@@ -272,3 +272,25 @@ tenant-isolated storage via `HrAccessController`. Livewire pages cover
 dashboard, employees, attendance, leave, payroll, advances and HR
 settings; routes are entitlement-gated (`entitled:module,hr`). See
 `docs/HR_PAYROLL.md` and `docs/VERIFICATION_PHASE7.md`.
+
+## 17. What Phase 8 delivered
+
+Pharmacy management on the existing catalog, ledger, purchasing, POS
+and accounting stack. `PharmacyService` owns medicine metadata
+(extension table over the existing product fields), batch
+quarantine/release/traceability, prescription lifecycle and
+attachments (private disk), recall lifecycle with multi-branch
+activation snapshots, and branch-scoped reports. Batch blocking is
+enforced at the ledger level: `InventoryService::fefoAllocations`
+never allocates expired/quarantined/recalled batches and
+`assertBatchUsable` rejects explicit choices for sales and transfers.
+`PharmacyDispensingService` dispenses only through
+`SaleService::checkout` inside one transaction; the authoritative
+prescription gate in `SaleService::completeSale` (via
+`PharmacyService::assertPrescriptionLinks`, row-locked) validates a
+linked prescription and records the links before stock moves, and
+returns release quantities back to the prescription. Purchase
+receipts reject already-expired batches and carry manufacturer data
+through `resolveBatch`. Seven new pharmacy permissions were seeded
+(29 total). See `docs/PHARMACY.md` and
+`docs/VERIFICATION_PHASE8.md`.

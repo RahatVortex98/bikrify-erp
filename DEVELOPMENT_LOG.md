@@ -498,8 +498,27 @@ Migration `2026_12_09_000601`. Full suite: 231 passed, 1013 assertions
 parallel-concurrency testing remain outstanding; no statutory payroll
 compliance is claimed.
 
+### Phase 8: Pharmacy Management (2026-12-09)
+
+Medicine metadata extending the existing product catalog (details
+table + product generic/strength/dosage/manufacturer/prescription
+fields, pack-unit conversion validation), batch status
+(active/quarantined/recalled) with FEFO exclusion and quarantine /
+release workflows, prescription records with verification, private
+attachments and lifecycle, transactional dispensing through the POS
+checkout with an authoritative prescription gate in SaleService
+(row-locked remaining-quantity checks, idempotent replays), batch
+recall lifecycle with multi-branch activation snapshots, receiving
+expiry verification, supplier returns by batch, and branch-scoped
+pharmacy reports with CSV export. Migration
+`2026_12_09_000701`. Full suite:
+246 passed, 1078 assertions (15 new pharmacy tests). See
+`docs/PHARMACY.md` and `docs/VERIFICATION_PHASE8.md`. Live MySQL 8
+verification and concurrency testing remain outstanding; no
+regulatory compliance or messaging integration is claimed.
+
 ## Remaining phases
-Pharmacy depth and manufacturing are not started; production launch
-(incl. live MySQL 8 verification) follows. Each phase gets its own log
-entry with files, migrations, commands, test results, limitations,
-next steps.
+Manufacturing (Phase 9) and production readiness (Phase 10) are not
+started; each begins only after the previous phase's handover is
+approved. Each phase gets its own log entry with files, migrations,
+commands, test results, limitations, next steps.

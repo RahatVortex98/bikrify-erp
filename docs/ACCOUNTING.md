@@ -184,6 +184,10 @@ Money-method resolution: `cash` → cash mapping; card/bank/bKash/Nagad/other
 → bank mapping. E-money wallets are recorded under the bank mapping; no
 wallet API integration exists or is claimed.
 
+Pharmacy dispensing (Phase 8) posts through the ordinary sale journals
+above — no new mappings. The prescription link is operational data on
+the sale; the GL sees a normal POS sale with COGS.
+
 Presentation note: a purchase paid immediately posts receipt (Dr Inventory /
 Cr AP) and payment (Dr AP / Cr Cash) as two journals whose net effect is
 Dr Inventory / Cr Cash, matching the brief. This keeps the AP ledger and

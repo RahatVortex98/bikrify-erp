@@ -154,3 +154,12 @@ erDiagram
   self-FK `corrects_run_id` for supplementary runs, approval/payment
   journal FKs) → `payroll_items` (`UNIQUE(payroll_run_id, employee_id)`,
   JSON `snapshot`, gross/deductions/advance_recovery/net).
+- Pharmacy (Phase 8): `medicine_details` 1:1 → `products`; `batches`
+  gain `status`/`manufacturer`/`recall_id`/quarantine fields (stock
+  still in `stock_balances`); `prescriptions` (`UNIQUE(tenant_id,
+  reference)`, branch, attachment path) → `prescription_items`
+  (quantity_prescribed/dispensed, verification) → `prescription_dispensings`
+  (`UNIQUE(tenant_id, sale_item_id, batch_id)`, FKs to sales,
+  sale_items, batches); `batch_recalls` (`UNIQUE(tenant_id, reference)`,
+  affected_stock_snapshot JSON) → `batches.recall_id`; `sales.prescription_id`
+  and `sale_items.prescription_item_id` link dispensing sales.
