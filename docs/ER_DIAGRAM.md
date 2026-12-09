@@ -143,3 +143,14 @@ erDiagram
 - `expense_categories` → `expenses` (`UNIQUE(tenant_id, idempotency_key)`,
   journal_entry FK, private attachment path).
 - `tax_rates`: configurable rate + GL account + effective dates.
+- HR (Phase 7): `departments` → `employees` (branch, department,
+  designation, linked `users` row); `employees` → `employee_documents`
+  (private `file_path`), `salary_structures` (effective_from/to,
+  basic) → `salary_components` (earning/deduction, fixed/percent_of_basic);
+  `attendance_records` (`UNIQUE(tenant_id, employee_id, work_date)`);
+  `leave_types` → `leave_requests` (pending/approved/rejected);
+  `salary_advances` (`UNIQUE(tenant_id, idempotency_key)`, journal_entry FK,
+  recovered_amount); `payroll_runs` (`UNIQUE(tenant_id, idempotency_key)`,
+  self-FK `corrects_run_id` for supplementary runs, approval/payment
+  journal FKs) → `payroll_items` (`UNIQUE(payroll_run_id, employee_id)`,
+  JSON `snapshot`, gross/deductions/advance_recovery/net).

@@ -96,7 +96,7 @@ is claimed until configured and tested. Scheduler: daily job moves
   `BranchAccess` (service + UI), never by frontend filtering alone.
   `variant_id`/`batch_id` use the `0` sentinel for "none" in stock tables so
   composite unique keys behave identically on MySQL and SQLite.
-- Accounting (Phase 7): every journal entry balanced (sum debits == credits),
+- Accounting (Phase 6): every journal entry balanced (sum debits == credits),
   posted entries immutable except via reversing entry; reports read from ledger.
 - Sales: idempotency key on POS submit; completed sales never deleted —
   returns/reversals only.
@@ -201,8 +201,10 @@ docs/VERIFICATION_PHASE5.md.
 ## 14. What Phase 6 delivered
 
 Double-entry accounting and financial management. `AccountingService`
-owns the 32-account default chart, mappings (branch overrides over the
-default), fiscal years with monthly periods and locking, and opening
+owns the default chart (32 accounts in Phase 6, extended to 34 in
+Phase 7 with 1070 Employee Advances and 2070 Salaries Payable;
+19 mappings including salary expense/payable/employee advances),
+branch overrides over the default,, fiscal years with monthly periods and locking, and opening
 balances. `JournalService` is the posting engine: drafts, balanced posting
 (bcmath, ≥2 lines, positive amounts, period-open check), reversal entries,
 idempotent `postOnce`, and posted/reversed-aware balances. Posted entries
@@ -220,7 +222,8 @@ advances, reconciliation) complete the operational side.
 (Assets = Liabilities + Equity), cash flow, AR/AP aging, statements,
 cash/bank books, journal register, and branch reports from posted lines
 only, with CSV export for the main reports. Eight accounting permissions
-were seeded (20 total). Livewire pages cover dashboard, chart of accounts,
+were seeded; Phase 7 added `hr.manage` and `hr.payroll` (22 total,
+`hr.view` pre-existing). Livewire pages cover dashboard, chart of accounts,
 journals, ledger, reports, cash & bank, receivables, payables, expenses,
 and settings; routes are entitlement-gated (`entitled:module,accounting`,
 expenses under `entitled:module,expenses`). See `docs/ACCOUNTING.md` and
@@ -237,3 +240,35 @@ group/header accounts, idempotent initialization for pre-Phase 6
 tenants, and a supplier reconciliation report distinguishing PO
 commitments from recognized payables. See `docs/ACCOUNTING.md` §§3, 5, 7,
 8, 11 and `docs/VERIFICATION_PHASE6_REVIEW.md`.
+
+
+## 16. What Phase 7 delivered
+
+HR & payroll. `HrService` owns departments, designations, employees
+(branch-authorized, tenant-scoped), private employee documents,
+effective-dated salary structures (overlap rejection, supersede by
+closing the open structure, edit forbidden once referenced by a
+payroll item), attendance (late minutes from the configured shift
+start; duplicate days rejected) and leave (overlap and balance checks
+on approval). HR rules — working days, shift start, late threshold,
+lates-per-deduction-day, advance recovery cap — are tenant settings in
+`TenantSetting` (`hr.*`), with no statutory rates hardcoded.
+`PayrollService` generates draft runs that snapshot the structure,
+attendance, leave, earnings, deductions and calculation details per
+employee; absence/late/unpaid-leave deductions use a daily rate over
+the month's configured working days; advance recovery is FIFO and
+capped by the configured percentage of net-before-recovery. Approval
+posts Dr Salary Expense / Cr Salary Payable and payment posts Dr
+Salary Payable / Cr Cash-Bank / Cr Employee Advances through
+`AccountingPostingService` (signed-line handling keeps supplementary
+corrections balanced); both are idempotent and no-ops when accounting
+is disabled. Salary advances follow draft → approved → paid, posting
+Dr Employee Advances / Cr Cash-Bank, and are recovered only through
+payroll. Approved/paid runs are immutable; corrections are
+supplementary runs (same lifecycle, `corrects_run_id`). Payslip access
+is restricted to managers, branch-scoped `hr.payroll` holders, and the
+linked employee themself; documents are served from private
+tenant-isolated storage via `HrAccessController`. Livewire pages cover
+dashboard, employees, attendance, leave, payroll, advances and HR
+settings; routes are entitlement-gated (`entitled:module,hr`). See
+`docs/HR_PAYROLL.md` and `docs/VERIFICATION_PHASE7.md`.

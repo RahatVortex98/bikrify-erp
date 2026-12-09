@@ -82,15 +82,17 @@ customers/suppliers ──* journal_lines (dimensions), expenses, cash_bank_tran
 ## 3. Chart of Accounts defaults
 
 Created by `AccountingService::ensureChartOfAccounts()` on tenant
-registration (and lazily on first accounting use). 32 accounts, all
-`is_system = true`:
+registration (and lazily on first accounting use). 34 accounts, all
+`is_system = true` (32 from Phase 6, plus 1070/2070 added in Phase 7;
+existing tenants receive the two new accounts from the idempotent
+`ensureDefaults` backfill — see §11):
 
 - Assets `1000`: `1010` Cash in Hand (cash), `1020` Bank Accounts (bank),
   `1030` Accounts Receivable, `1040` Inventory, `1050` Fixed Assets,
-  `1060` Other Current Assets.
+  `1060` Other Current Assets, `1070` Employee Advances.
 - Liabilities `2000`: `2010` Accounts Payable, `2020` Customer Advances,
   `2030` Supplier Advances, `2040` Loans Payable, `2050` VAT / Tax Payable,
-  `2060` Other Liabilities.
+  `2060` Other Liabilities, `2070` Salaries Payable.
 - Equity `3000`: `3010` Owner Capital, `3020` Retained Earnings,
   `3030` Owner Drawings (debit-normal).
 - Income `4000`: `4010` Sales Revenue, `4020` Sales Return (debit-normal
@@ -169,6 +171,14 @@ flows behave exactly as in Phases 4–5.
 | Register close difference | `register:{sessionId}:diff` | Shortage Dr cash-shortage expense / Cr Cash; overage Dr Cash / Cr cash-overage income. Register movements themselves never post (sales already posted) |
 | Customer opening balance | `opening:customer:{id}` | Dr AR / Cr Retained Earnings |
 | Supplier opening balance | `opening:supplier:{id}` | Dr Retained Earnings / Cr AP |
+| Payroll approval (Phase 7) | `payroll:{runId}:approval` | Dr Salary Expense (gross − non-advance deductions) / Cr Salary Payable (net + advance recoveries) |
+| Payroll payment (Phase 7) | `payroll:{runId}:payment` | Dr Salary Payable / Cr Cash-Bank (net) / Cr Employee Advances (recoveries) |
+| Salary advance paid (Phase 7) | `salary-advance:{advanceId}` | Dr Employee Advances / Cr Cash-Bank |
+
+Payroll journals use the three Phase 7 mappings (`salary_expense` → 5030,
+`salary_payable` → 2070, `employee_advances` → 1070). Signed amounts
+from supplementary corrections flip the affected line's side so the
+entry stays balanced; see `docs/HR_PAYROLL.md` §6 for the full policy.
 
 Money-method resolution: `cash` → cash mapping; card/bank/bKash/Nagad/other
 → bank mapping. E-money wallets are recorded under the bank mapping; no

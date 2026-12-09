@@ -473,6 +473,33 @@ in `tests/Feature/AccountingReviewTest.php`. Full suite: 209 passed,
 `docs/VERIFICATION_PHASE6_REVIEW.md`. Live MySQL 8 verification and
 parallel-concurrency testing remain outstanding.
 
-## Phases 7–9
-Not started. Each phase gets its own log entry with files, migrations,
-commands, test results, limitations, next steps.
+### Phase 7: HR & Payroll (2026-12-09)
+
+Employees (departments, designations, linked user accounts, private
+documents), effective-dated salary structures with components (fixed /
+percent-of-basic) that are versioned and can never be edited once used
+in a payroll run, attendance with configurable shift start / late
+threshold, leave types with balances and approval, salary advances
+tracked separately as employee advances, and monthly payroll runs that
+snapshot structure, attendance, leave, earnings, deductions and
+calculation details. Approval posts Dr Salary Expense / Cr Salary
+Payable; payment posts Dr Salary Payable / Cr Cash-Bank / Cr Employee
+Advances; advances post Dr Employee Advances / Cr Cash-Bank. Approved
+and paid runs are immutable; corrections use supplementary runs with
+the same lifecycle. HR rules (working days, late thresholds, deduction
+policy, advance recovery cap) are tenant settings. Payslips are
+restricted to managers, payroll staff (branch-scoped) and the employee
+themself. Default chart extended by two accounts (1070 Employee
+Advances, 2070 Salaries Payable; 34 accounts, 19 mappings) backfilled
+for existing tenants by the existing idempotent initialization.
+Migration `2026_12_09_000601`. Full suite: 231 passed, 1013 assertions
+(22 new HR tests). See `docs/HR_PAYROLL.md` and
+`docs/VERIFICATION_PHASE7.md`. Live MySQL 8 verification and
+parallel-concurrency testing remain outstanding; no statutory payroll
+compliance is claimed.
+
+## Remaining phases
+Pharmacy depth and manufacturing are not started; production launch
+(incl. live MySQL 8 verification) follows. Each phase gets its own log
+entry with files, migrations, commands, test results, limitations,
+next steps.
