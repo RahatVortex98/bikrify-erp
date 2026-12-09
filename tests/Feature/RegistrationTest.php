@@ -55,7 +55,23 @@ class RegistrationTest extends TestCase
         $tenant = \App\Models\Tenant::first();
         $tenant->subscriptions()->first()->update(['status' => 'expired']);
 
+        // Phase 2: unverified users are sent to email verification first.
+        $this->get('/app/dashboard')->assertRedirect(route('verification.notice'));
+
+        $tenant->users()->first()->forceFill(['email_verified_at' => now()])->save();
+        // Re-authenticate: the test session guard caches the first request's
+        // (unverified) user instance, so re-resolve the verified user.
+        $this->actingAs($tenant->users()->first()->fresh());
+
         $this->get('/app/dashboard')->assertRedirect(route('billing.notice'));
         $this->get('/billing')->assertOk()->assertSee('Billing');
+
+        // The billing payment route must stay reachable for an expired tenant
+        // (Phase 1 bug: it was inside the subscription.usable group).
+        $this->post('/billing/payment', [
+            'plan_id' => \App\Models\SubscriptionPlan::where('slug', 'basic')->first()->id,
+            'method' => 'bkash', 'amount' => 999, 'transaction_reference' => 'TX-1',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('subscription_payments', ['transaction_reference' => 'TX-1', 'status' => 'pending']);
     }
 }

@@ -22,6 +22,9 @@
             @if(empty($modules))
                 <a href="{{ route('app.dashboard') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Dashboard</a>
             @endif
+            <a href="{{ route('app.onboarding') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Onboarding</a>
+            <a href="{{ route('app.settings') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Business Settings</a>
+            <a href="{{ route('app.billing.history') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Billing History</a>
             <a href="{{ route('billing.notice') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Billing &amp; Subscription</a>
         </nav>
         <div class="border-t border-white/10 px-5 py-4 text-xs text-slate-400">

@@ -16,8 +16,15 @@
         <nav class="flex-1 space-y-1 px-3 pb-4 text-sm">
             <a href="{{ route('admin.dashboard') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Dashboard</a>
             <a href="{{ route('admin.tenants') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Businesses</a>
-            <a href="{{ route('admin.plans') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Packages</a>
+            <a href="{{ route('admin.tenants.create') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Register Business</a>
+            <a href="{{ route('admin.packages') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Packages</a>
+            <a href="{{ route('admin.industry-profiles') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Industry Profiles</a>
+            <a href="{{ route('admin.subscriptions') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Subscriptions</a>
+            <a href="{{ route('admin.change-requests') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Plan Changes</a>
             <a href="{{ route('admin.payments') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Payments</a>
+            <a href="{{ route('admin.agreements') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Custom Agreements</a>
+            <a href="{{ route('admin.demo-requests') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Demo Requests</a>
+            <a href="{{ route('admin.audit-logs') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Audit Logs</a>
             <a href="{{ route('home') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Public website</a>
         </nav>
         <div class="border-t border-white/10 px-5 py-4 text-xs text-slate-400">

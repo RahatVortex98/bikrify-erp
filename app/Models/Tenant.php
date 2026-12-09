@@ -68,8 +68,61 @@ class Tenant extends Model
 
     public function setting(string $key, mixed $default = null): mixed
     {
-        $row = $this->settings->firstWhere('key', $key);
+        $row = $this->settings()->where('key', $key)->first();
         return $row ? $row->value : $default;
+    }
+
+    public function setSetting(string $key, ?string $value): void
+    {
+        TenantSetting::updateOrCreate(
+            ['tenant_id' => $this->id, 'key' => $key],
+            ['value' => $value]
+        );
+        $this->unsetRelation('settings');
+    }
+
+    /** Industry slugs enabled in addition to the primary profile (hybrid). */
+    public function hybridIndustrySlugs(): array
+    {
+        $raw = $this->setting('hybrid_industries');
+        if (! $raw) {
+            return [];
+        }
+        $decoded = json_decode($raw, true);
+        return is_array($decoded) ? array_values(array_filter($decoded, 'is_string')) : [];
+    }
+
+    /**
+     * Effective capability (module) keys: primary profile modules + hybrid
+     * profile modules, intersected with what the tenant is entitled to.
+     * Navigation and validation use this; entitlements remain authoritative.
+     */
+    public function capabilityModuleKeys(): array
+    {
+        $slugs = array_merge([$this->industryProfile?->slug], $this->hybridIndustrySlugs());
+        $profiles = IndustryProfile::whereIn('slug', array_filter($slugs))->where('is_active', true)->get();
+        $keys = [];
+        foreach ($profiles as $profile) {
+            foreach ((array) ($profile->modules ?? []) as $key) {
+                $keys[] = $key;
+            }
+        }
+        return array_values(array_unique($keys));
+    }
+
+    public function customAgreements()
+    {
+        return $this->hasMany(CustomAgreement::class);
+    }
+
+    public function invitations()
+    {
+        return $this->hasMany(Invitation::class);
+    }
+
+    public function changeRequests()
+    {
+        return $this->hasMany(SubscriptionChangeRequest::class);
     }
 
     public function products()

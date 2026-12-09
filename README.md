@@ -6,7 +6,7 @@ Multi-tenant, multi-industry ERP SaaS for Bangladesh (BDT, Asia/Dhaka, English/B
 One shared codebase; each customer is an isolated tenant. Bikrify owns the platform
 and manages subscriptions; customers buy access, not separate copies.
 
-> **Status: Phase 1 complete (foundation).** Phases 2–9 are tracked in
+> **Status: Phase 2 complete (SaaS platform).** Phases 3–9 are tracked in
 > `DEVELOPMENT_LOG.md`. POS, inventory movements, accounting, HR, pharmacy FEFO
 > and manufacturing are **not yet built** — nothing unfinished is presented as complete.
 
@@ -62,7 +62,7 @@ php artisan test
 ## Development phases
 
 1. ✅ Architecture & foundation (this build)
-2. SaaS platform: package editor, custom agreements, onboarding wizard
+2. ✅ SaaS platform: package editor, custom agreements, onboarding wizard, billing history
 3. Shared retail: products, POS, sales, inventory, purchases, expenses, reports
 4. Retail profiles: grocery, clothing, electronics, cosmetics
 5. Pharmacy: batches, expiry, FEFO, prescriptions, pharmacy POS/reports

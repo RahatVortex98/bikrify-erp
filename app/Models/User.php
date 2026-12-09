@@ -54,6 +54,37 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->role === 'owner';
     }
 
+    public function isTenantAdmin(): bool
+    {
+        return in_array($this->role, ['owner', 'admin'], true);
+    }
+
+    /** Settings, team, onboarding and billing changes require owner/admin. */
+    public function canManageTenant(): bool
+    {
+        return $this->isPlatformAdmin() || $this->isTenantAdmin();
+    }
+
+    /**
+     * Branch IDs this user may work in. Owners/admins with no explicit
+     * assignments may use all tenant branches; other users only assigned ones.
+     * Phase 3 sales/POS must filter by this list — see docs/VERIFICATION_PHASE1.md.
+     */
+    public function accessibleBranchIds(): array
+    {
+        if ($this->isPlatformAdmin() || $this->isTenantOwner()) {
+            return Branch::where('tenant_id', $this->tenant_id)->pluck('id')->all();
+        }
+        $assigned = $this->branchAssignments()->pluck('branch_id')->all();
+        if (! empty($assigned)) {
+            return $assigned;
+        }
+        if ($this->isTenantAdmin()) {
+            return Branch::where('tenant_id', $this->tenant_id)->pluck('id')->all();
+        }
+        return [];
+    }
+
     /** Permission check via assigned roles (tenant-scoped roles only). */
     public function hasPermission(string $key): bool
     {

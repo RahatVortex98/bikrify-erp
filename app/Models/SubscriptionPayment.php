@@ -38,4 +38,9 @@ class SubscriptionPayment extends Model
     {
         return $this->belongsTo(SubscriptionPlan::class, 'plan_id');
     }
+
+    public function changeRequest()
+    {
+        return $this->hasOne(SubscriptionChangeRequest::class, 'payment_id');
+    }
 }

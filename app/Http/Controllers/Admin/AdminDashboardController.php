@@ -58,8 +58,11 @@ final class AdminDashboardController extends Controller
 
     public function tenantShow(Tenant $tenant)
     {
-        $tenant->load(['industryProfile', 'users', 'branches', 'subscriptions.plan', 'subscriptions.payments']);
-        return view('admin.tenant-show', ['tenant' => $tenant]);
+        $tenant->load(['industryProfile', 'users', 'branches', 'subscriptions.plan', 'subscriptions.payments', 'customAgreements']);
+        return view('admin.tenant-show', [
+            'tenant' => $tenant,
+            'plans' => SubscriptionPlan::where('is_active', true)->where('is_archived', false)->orderBy('sort_order')->get(),
+        ]);
     }
 
     public function tenantUpdate(Request $request, Tenant $tenant)
@@ -68,7 +71,9 @@ final class AdminDashboardController extends Controller
             'status' => ['required', 'in:active,suspended,pending'],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
+        $before = $tenant->only(['status', 'notes']);
         $tenant->update($data);
+        \App\Services\AuditService::log('tenant.status_changed', $tenant->id, $request->user(), Tenant::class, $tenant->id, $before, $data, $request);
         return back()->with('status', 'Business updated.');
     }
 
@@ -87,16 +92,31 @@ final class AdminDashboardController extends Controller
             return back()->withErrors(['decision' => 'This payment has already been reviewed.']);
         }
         if ($request->decision === 'approved') {
+            // Payments linked to a pending plan-change request apply the
+            // change (new plan + term + entitlements) instead of merely
+            // extending the current subscription.
+            $changeRequest = $payment->changeRequest()->where('status', \App\Models\SubscriptionChangeRequest::STATUS_PENDING)->first();
+            if ($changeRequest) {
+                try {
+                    $service->applyPlanChange($changeRequest, $request->user(), $request->review_note);
+                } catch (\InvalidArgumentException $e) {
+                    return back()->withErrors(['decision' => $e->getMessage()]);
+                }
+                \App\Services\AuditService::log('payment.approved', $payment->tenant_id, $request->user(), SubscriptionPayment::class, $payment->id, ['status' => 'pending'], ['status' => 'approved', 'plan_change' => true], $request);
+                return back()->with('status', 'Payment approved and plan change applied.');
+            }
             $service->approvePayment($payment, $request->user(), $request->review_note);
+            \App\Services\AuditService::log('payment.approved', $payment->tenant_id, $request->user(), SubscriptionPayment::class, $payment->id, ['status' => 'pending'], ['status' => 'approved'], $request);
             return back()->with('status', 'Payment approved and subscription activated/extended.');
         }
         $service->rejectPayment($payment, $request->user(), $request->review_note);
+        \App\Services\AuditService::log('payment.rejected', $payment->tenant_id, $request->user(), SubscriptionPayment::class, $payment->id, ['status' => 'pending'], ['status' => 'rejected'], $request);
         return back()->with('status', 'Payment rejected.');
     }
 
+    /** @deprecated Package editing moved to PackageManager (admin.packages). */
     public function plans()
     {
-        $plans = SubscriptionPlan::with(['modules', 'features'])->orderBy('sort_order')->get();
-        return view('admin.plans', ['plans' => $plans]);
+        return redirect()->route('admin.packages');
     }
 }

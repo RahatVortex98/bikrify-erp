@@ -1,11 +1,16 @@
 <?php
 
 use App\Http\Controllers\Admin\AdminDashboardController;
+use App\Http\Controllers\Admin\BusinessCreateController;
+use App\Http\Controllers\Admin\SubscriptionAdminController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\BillingController;
+use App\Http\Controllers\InvitationAcceptController;
+use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PublicSiteController;
 use App\Http\Controllers\TenantDashboardController;
+use App\Http\Controllers\TenantSettingsController;
 use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -21,6 +26,10 @@ Route::get('/contact', fn () => app(PublicSiteController::class)->page('contact'
 Route::get('/privacy', fn () => app(PublicSiteController::class)->page('privacy'))->name('privacy');
 Route::get('/terms', fn () => app(PublicSiteController::class)->page('terms'))->name('terms');
 Route::post('/demo-request', [PublicSiteController::class, 'demo'])->name('demo.request');
+
+// Invitation acceptance (guest, token-scoped).
+Route::get('/invitations/{token}/accept', [InvitationAcceptController::class, 'show'])->name('invitations.accept');
+Route::post('/invitations/{token}/accept', [InvitationAcceptController::class, 'store'])->middleware('throttle:5,1');
 
 // ---------- Auth ----------
 Route::middleware('guest')->group(function (): void {
@@ -44,24 +53,57 @@ Route::middleware('auth')->group(function (): void {
     })->middleware('throttle:3,1')->name('verification.send');
 });
 
-// ---------- Tenant app ----------
-Route::middleware(['auth', 'tenant', 'subscription.usable'])->prefix('app')->name('app.')->group(function (): void {
+// ---------- Tenant app (verified + usable subscription) ----------
+// Phase 2 fix: email verification is now enforced here. Billing stays
+// reachable without verification/subscription so tenants can pay.
+Route::middleware(['auth', 'tenant', 'verified', 'subscription.usable'])->prefix('app')->name('app.')->group(function (): void {
     Route::get('/dashboard', [TenantDashboardController::class, 'index'])->name('dashboard');
-    Route::post('/billing/payment', [BillingController::class, 'submitPayment'])->name('billing.payment');
+    Route::get('/onboarding', [OnboardingController::class, 'show'])->name('onboarding');
+    Route::get('/settings', [TenantSettingsController::class, 'profile'])->name('settings');
+    Route::patch('/settings', [TenantSettingsController::class, 'updateProfile'])->name('settings.update');
+    Route::patch('/settings/industry', [TenantSettingsController::class, 'updateIndustry'])->name('settings.industry');
+    Route::get('/settings/branches', [TenantSettingsController::class, 'branches'])->name('settings.branches');
+    Route::post('/settings/branches', [TenantSettingsController::class, 'storeBranch'])->name('settings.branches.store');
+    Route::post('/settings/warehouses', [TenantSettingsController::class, 'storeWarehouse'])->name('settings.warehouses.store');
+    Route::get('/settings/team', [TenantSettingsController::class, 'team'])->name('settings.team');
+    Route::post('/settings/team/branches', [TenantSettingsController::class, 'updateUserBranches'])->name('settings.team.branches');
+    Route::post('/settings/team/status', [TenantSettingsController::class, 'updateUserStatus'])->name('settings.team.status');
+    Route::post('/settings/team/invitations', [TenantSettingsController::class, 'storeInvitation'])->name('settings.team.invitations.store');
+    Route::post('/settings/team/invitations/cancel', [TenantSettingsController::class, 'cancelInvitation'])->name('settings.team.invitations.cancel');
+    Route::get('/billing/history', [BillingController::class, 'history'])->name('billing.history');
+    Route::get('/billing/change-plan', [BillingController::class, 'changePlanForm'])->name('billing.change-plan');
+    Route::post('/billing/change-plan', [BillingController::class, 'storeChangePlan'])->name('billing.change-plan.store');
+    Route::post('/billing/change-plan/cancel', [BillingController::class, 'cancelChangeRequest'])->name('billing.change-plan.cancel');
 });
 
-// Billing notice is reachable even when the subscription is not usable.
+// Billing: reachable without a usable subscription (and without verification)
+// so expired/unverified tenants can always submit payment. Scoped to the
+// resolved tenant only — no tenant ID is ever taken from the request.
 Route::middleware(['auth', 'tenant'])->group(function (): void {
     Route::get('/billing', [BillingController::class, 'notice'])->name('billing.notice');
+    Route::post('/billing/payment', [BillingController::class, 'submitPayment'])->name('billing.payment');
+    Route::get('/app/logo', [TenantSettingsController::class, 'logo'])->name('app.logo');
 });
 
 // ---------- Super Admin ----------
 Route::middleware(['auth', 'platform.admin'])->prefix('admin')->name('admin.')->group(function (): void {
     Route::get('/dashboard', [AdminDashboardController::class, 'dashboard'])->name('dashboard');
     Route::get('/businesses', [AdminDashboardController::class, 'tenants'])->name('tenants');
+    Route::get('/businesses/create', [BusinessCreateController::class, 'create'])->name('tenants.create');
+    Route::post('/businesses', [BusinessCreateController::class, 'store'])->name('tenants.store');
     Route::get('/businesses/{tenant}', [AdminDashboardController::class, 'tenantShow'])->name('tenants.show');
     Route::patch('/businesses/{tenant}', [AdminDashboardController::class, 'tenantUpdate'])->name('tenants.update');
+    Route::post('/businesses/{tenant}/assign-plan', [SubscriptionAdminController::class, 'assignPlan'])->name('tenants.assign-plan');
     Route::get('/payments', [AdminDashboardController::class, 'payments'])->name('payments');
     Route::post('/payments/{payment}/review', [AdminDashboardController::class, 'paymentReview'])->name('payments.review');
-    Route::get('/plans', [AdminDashboardController::class, 'plans'])->name('plans');
+    Route::get('/packages', fn () => view('admin.packages'))->name('packages');
+    Route::get('/plans', fn () => redirect()->route('admin.packages'))->name('plans');
+    Route::get('/industry-profiles', fn () => view('admin.industry-profiles'))->name('industry-profiles');
+    Route::get('/subscriptions', [SubscriptionAdminController::class, 'subscriptions'])->name('subscriptions');
+    Route::get('/change-requests', [SubscriptionAdminController::class, 'changeRequests'])->name('change-requests');
+    Route::post('/change-requests/{changeRequest}/review', [SubscriptionAdminController::class, 'reviewChangeRequest'])->name('change-requests.review');
+    Route::get('/agreements', fn () => view('admin.agreements'))->name('agreements');
+    Route::get('/audit-logs', [SubscriptionAdminController::class, 'auditLogs'])->name('audit-logs');
+    Route::get('/demo-requests', [SubscriptionAdminController::class, 'demoRequests'])->name('demo-requests');
+    Route::patch('/demo-requests/{demo}', [SubscriptionAdminController::class, 'demoRequestUpdate'])->name('demo-requests.update');
 });
