@@ -545,6 +545,14 @@ class ManufacturingService
                 $order->update(['status' => ProductionOrder::IN_PROGRESS, 'actual_start' => now()]);
                 ProductionLog::create(['tenant_id' => $tenant->id, 'production_order_id' => $order->id, 'log_type' => 'start', 'recorded_by' => $actor->id, 'recorded_at' => now()]);
             } elseif ($action === 'cancel' && ! in_array($from, [ProductionOrder::COMPLETED, ProductionOrder::CANCELLED], true)) {
+                // Cancelling with materials still consumed would strand
+                // their value in WIP with no completion left to absorb
+                // it. Return issued materials first.
+                $issued = (float) $order->issues()->where('kind', MaterialIssue::ISSUE)->sum('quantity')
+                    - (float) $order->issues()->where('kind', MaterialIssue::RETURN)->sum('quantity');
+                if ($issued > 0.0001) {
+                    throw ValidationException::withMessages(['order' => 'Return all issued materials before cancelling this production order.']);
+                }
                 $order->update(['status' => ProductionOrder::CANCELLED]);
             } else {
                 throw ValidationException::withMessages(['order' => "Cannot {$action} a production order in status {$from}."]);
@@ -796,11 +804,11 @@ class ManufacturingService
         return number_format((float) $total, 2, '.', '');
     }
 
-    /** Cost already absorbed by earlier completions and scrap records. */
+    /** Cost already absorbed by earlier completions and scrap records. Corrected completions and rework recoveries are excluded: a corrected completion's finished-goods journal was reversed (its value is back in WIP), and a recovery credits the scrap account, never WIP. Only completion-linked scrap (rejected output) left WIP; standalone warehouse scrap credits Inventory and is excluded too. */
     public function allocatedCost(ProductionOrder $order): string
     {
-        $completions = $order->completions()->sum('total_cost');
-        $scrap = $order->scrapRecords()->sum('cost_amount');
+        $completions = $order->completions()->where('is_corrected', false)->where('is_recovery', false)->sum('total_cost');
+        $scrap = $order->scrapRecords()->whereNotNull('production_completion_id')->sum('cost_amount');
 
         return bcadd(number_format((float) $completions, 2, '.', ''), number_format((float) $scrap, 2, '.', ''), 2);
     }

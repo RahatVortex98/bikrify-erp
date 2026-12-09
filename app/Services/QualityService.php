@@ -173,6 +173,14 @@ class QualityService
         if ($qty <= 0 || ($completion && $qty > (float) $completion->quantity_rejected + 0.0001)) {
             throw ValidationException::withMessages(['quantity' => 'Rework quantity cannot exceed the rejected quantity of the completion.']);
         }
+        if ($completion) {
+            // Cumulative cap across every non-cancelled rework order for
+            // this completion: recovery can never exceed what was rejected.
+            $already = ReworkOrder::where('tenant_id', $tenant->id)->where('production_completion_id', $completion->id)->where('status', '!=', ReworkOrder::CANCELLED)->sum('quantity');
+            if ((float) $already + $qty > (float) $completion->quantity_rejected + 0.0001) {
+                throw ValidationException::withMessages(['quantity' => 'Rework quantity would exceed the rejected quantity remaining for this completion.']);
+            }
+        }
 
         return DB::transaction(function () use ($tenant, $actor, $order, $data, $completion, $qty): ReworkOrder {
             $rework = ReworkOrder::create([
@@ -238,6 +246,14 @@ class QualityService
             $order = ProductionOrder::where('tenant_id', $tenant->id)->lockForUpdate()->findOrFail($locked->production_order_id);
             $completion = $locked->production_completion_id
                 ? ProductionCompletion::where('tenant_id', $tenant->id)->findOrFail($locked->production_completion_id) : null;
+            if ($completion) {
+                // Authoritative cumulative cap: completed recoveries plus
+                // this one may never exceed the rejected quantity.
+                $recovered = ReworkOrder::where('tenant_id', $tenant->id)->where('production_completion_id', $completion->id)->where('status', ReworkOrder::COMPLETED)->where('id', '!=', $locked->id)->sum('quantity');
+                if ((float) $recovered + (float) $locked->quantity > (float) $completion->quantity_rejected + 0.0001) {
+                    throw ValidationException::withMessages(['quantity' => 'Recovered quantity would exceed the rejected quantity of the original completion.']);
+                }
+            }
             $scrap = $completion
                 ? ScrapRecord::where('tenant_id', $tenant->id)->where('production_completion_id', $completion->id)->first() : null;
             $scrapUnit = ($scrap && (float) $scrap->quantity > 0) ? bcdiv((string) $scrap->cost_amount, number_format((float) $scrap->quantity, 4, '.', ''), 4) : '0';
@@ -247,6 +263,7 @@ class QualityService
                 'quantity_good' => (float) $locked->quantity, 'quantity_rejected' => 0, 'quantity_damaged' => 0,
                 'batch_number' => $completion?->batch_number,
                 'unit_cost' => $scrapUnit, 'total_cost' => $value, 'qc_status' => QualityInspection::PENDING,
+                'is_recovery' => true,
                 'idempotency_key' => $idempotencyKey, 'completed_by' => $actor->id, 'completed_at' => now(),
             ]);
             $product = $order->product;
@@ -273,7 +290,11 @@ class QualityService
             $this->posting->postReworkRecovery($recovered, $value, $actor);
             $journal = JournalEntry::where('tenant_id', $tenant->id)->where('source_type', ProductionCompletion::class)->where('source_id', $recovered->id)->where('status', JournalEntry::POSTED)->first();
             $recovered->update(['journal_entry_id' => $journal?->id]);
-            $order->update(['produced_quantity' => bcadd((string) $order->produced_quantity, number_format((float) $locked->quantity, 4, '.', ''), 4)]);
+            $order->update([
+                'produced_quantity' => bcadd((string) $order->produced_quantity, number_format((float) $locked->quantity, 4, '.', ''), 4),
+                'status' => bccomp(number_format((float) $order->produced_quantity + (float) $locked->quantity, 4, '.', ''), number_format((float) $order->planned_quantity, 4, '.', ''), 4) >= 0 ? ProductionOrder::COMPLETED : $order->status,
+                'actual_finish' => bccomp(number_format((float) $order->produced_quantity + (float) $locked->quantity, 4, '.', ''), number_format((float) $order->planned_quantity, 4, '.', ''), 4) >= 0 ? now() : $order->actual_finish,
+            ]);
             $locked->update(['status' => ReworkOrder::COMPLETED, 'completed_at' => now()]);
             AuditService::log('manufacturing.rework_completed', $tenant->id, $actor, ReworkOrder::class, $locked->id, ['status' => ReworkOrder::IN_PROGRESS], ['status' => ReworkOrder::COMPLETED, 'recovered' => (float) $locked->quantity]);
 
@@ -317,7 +338,13 @@ class QualityService
                 'reason' => $data['reason'] ?? 'Damaged material', 'cost_amount' => $cost,
                 'recorded_by' => $actor->id, 'recorded_at' => now(),
             ]);
-            $this->posting->postScrap($scrap, $actor);
+            // Completion-linked scrap left WIP (rejected output); standalone
+            // warehouse scrap never entered WIP and credits Inventory.
+            if ($scrap->production_completion_id) {
+                $this->posting->postScrap($scrap, $actor);
+            } else {
+                $this->posting->postInventoryScrap($scrap, $actor);
+            }
             $journal = JournalEntry::where('tenant_id', $tenant->id)->where('source_type', ScrapRecord::class)->where('source_id', $scrap->id)->where('status', JournalEntry::POSTED)->first();
             $scrap->update(['journal_entry_id' => $journal?->id]);
             AuditService::log('manufacturing.scrap_recorded', $tenant->id, $actor, ScrapRecord::class, $scrap->id, null, ['quantity' => $qty, 'cost' => $cost]);

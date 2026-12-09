@@ -503,6 +503,28 @@ final class AccountingPostingService
         ], 'production-completion:'.$completion->id);
     }
 
+    /** Standalone warehouse scrap: Dr Scrap & Wastage Loss / Cr Inventory. Used only for material that never entered WIP. */
+    public function postInventoryScrap(ScrapRecord $scrap, User $actor): void
+    {
+        $tenant = $scrap->tenant;
+        if (! $this->accountingEnabled($tenant) || bccomp((string) $scrap->cost_amount, '0', 2) <= 0) {
+            return;
+        }
+        $order = $scrap->order;
+        $branchId = $order?->branch_id ?? 0;
+        $loss = $this->accounting->mappingAccount($tenant, AccountMapping::SCRAP_LOSS, $branchId);
+        $inv = $this->accounting->mappingAccount($tenant, AccountMapping::INVENTORY, $branchId);
+        $this->journals->postOnce($tenant, $actor, [
+            'branch_id' => $branchId, 'entry_date' => $scrap->recorded_at->toDateString(),
+            'type' => JournalEntry::PRODUCTION, 'source_type' => ScrapRecord::class, 'source_id' => $scrap->id,
+            'description' => 'Warehouse scrap: '.$scrap->reason,
+            'lines' => [
+                ['account_id' => $loss->id, 'branch_id' => $branchId, 'debit' => (float) $scrap->cost_amount, 'credit' => 0, 'description' => 'Scrap '.$scrap->id],
+                ['account_id' => $inv->id, 'branch_id' => $branchId, 'debit' => 0, 'credit' => (float) $scrap->cost_amount, 'description' => 'Scrap '.$scrap->id],
+            ],
+        ], 'production-scrap:'.$scrap->id);
+    }
+
     /** Scrap / rejected output: Dr Scrap & Wastage Loss / Cr Work in Progress. */
     public function postScrap(ScrapRecord $scrap, User $actor): void
     {
