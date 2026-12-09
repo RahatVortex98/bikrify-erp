@@ -6,10 +6,15 @@ Multi-tenant, multi-industry ERP SaaS for Bangladesh (BDT, Asia/Dhaka, English/B
 One shared codebase; each customer is an isolated tenant. Bikrify owns the platform
 and manages subscriptions; customers buy access, not separate copies.
 
-> **Status: Phase 9 complete (manufacturing management).** Remaining work is tracked in
-> `DEVELOPMENT_LOG.md`. Pharmacy depth and manufacturing are **not yet built** —
-> nothing unfinished is presented as complete. Live MySQL 8 verification is still outstanding
-> (local dev uses SQLite; see `docs/PRODUCTION.md`).
+> **Status: Phases 1–9 complete and accepted; Phase 10 (production
+> readiness verification) complete and awaiting founder review — see
+> `docs/PRODUCTION_READINESS.md`. Live MySQL 8 verification, genuine
+> concurrency testing, security review, backup/restore, and
+> reconciliation are done in the sandbox; production readiness is
+> NOT declared until mail, staging, off-server backup, and monitoring
+> are proven. Local dev historically used SQLite; Phase 10 ran the
+> full suite against real MySQL 8.0.46 (see
+> `docs/MYSQL8_VERIFICATION.md`).
 
 ## Stack (as specified — Laravel 13 NOT used)
 

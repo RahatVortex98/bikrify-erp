@@ -1,8 +1,9 @@
-# Bikrify ERP — Production Deployment (draft, Phase 1)
+# Bikrify ERP — Production Deployment (draft, Phase 1 — SUPERSEDED)
 
-Target: Linux VPS, Nginx + PHP 8.3-FPM, MySQL 8, SSL (Let's Encrypt), Git.
-Do NOT use this draft as a launch checklist — full checklist is prompt §44 and
-must be completed in Phase 9, including backup-restore testing and security review.
+> **Superseded by Phase 10:** use `docs/DEPLOYMENT.md` (procedure),
+> `docs/RELEASE_CHECKLIST.md` (launch gate), and
+> `docs/PRODUCTION_READINESS.md` (verification status). This draft is
+> kept for history only; do not deploy from it.
 
 ## 1. Server packages (Ubuntu 24.04)
 ```bash
