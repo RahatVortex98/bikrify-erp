@@ -56,7 +56,7 @@ or log in as Super Admin at `/admin/dashboard`.
 
 ```bash
 php artisan test
-# 263 tests (1175 assertions): tenancy, entitlements, subscriptions, catalog,
+# 274 tests (1226 assertions): tenancy, entitlements, subscriptions, catalog,
 # inventory, purchases, sales/POS, accounting (engine, integrations,
 # reports, security), the Phase 6 accounting review corrections
 # (return VAT, supplier reconciliation, year-end closing, branch
@@ -66,7 +66,9 @@ php artisan test
 # pharmacy (medicine metadata, batches/FEFO/quarantine/recalls,
 # prescriptions, transactional dispensing, isolation), and
 # manufacturing (BOMs, plans/MRP, orders, issues, completions, QC,
-# rework, scrap, costing, variance, corrections, isolation).
+# rework, scrap, costing, variance, corrections, isolation), plus
+# the Phase 9 accounting review (partial-completion costing, WIP
+# reconciliation, rework caps, cancellation and scrap rules).
 # See docs/VERIFICATION_PHASE6.md, docs/VERIFICATION_PHASE6_REVIEW.md,
 # docs/VERIFICATION_PHASE7.md, docs/VERIFICATION_PHASE8.md and
 # docs/VERIFICATION_PHASE9.md.

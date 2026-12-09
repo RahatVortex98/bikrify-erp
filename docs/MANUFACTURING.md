@@ -113,7 +113,13 @@ Corrections: `correctCompletion` reverses the finished-goods journal
 the ledger (authorized removal may take quarantined stock out), and
 marks the completion corrected. The completion, consumption, and
 scrap history are never deleted. Materials stay consumed; only the
-finished-goods receipt is undone.
+finished-goods receipt is undone. A corrected completion is excluded
+from later WIP allocation, because its value is back in WIP after
+the reversal.
+
+Cancelling an order is refused while net issued materials remain:
+return the materials first, so their value never strands in WIP
+with no completion left to absorb it.
 
 ## 7. Quality, rework, and scrap
 
@@ -131,11 +137,20 @@ Tables: `quality_templates`, `quality_checkpoints`,
 - Rework orders recover rejected output: completing rework receives
   the quantity into a quarantined batch at the scrap value already
   charged, posting Dr Inventory / Cr Scrap & Wastage Loss (a
-  recovery, not new WIP). Rework may also issue additional materials
-  while the rework order is active.
-- Order-linked scrap removes damaged material through a `damage_out`
-  movement and posts Dr Scrap & Wastage Loss / Cr WIP at ledger
-  cost. Scrap records are never deleted.
+  recovery, not new WIP). Recovery is capped cumulatively at the
+  rejected quantity of the original completion, across all rework
+  orders for it, and is idempotent. The original scrap record is
+  never modified. Recoveries are flagged `is_recovery` and excluded
+  from WIP allocation. Rework may also issue additional materials
+  while the rework order is active; those materials enter WIP and
+  are absorbed by the next ordinary completion, or remain visible
+  as unallocated WIP if none follows.
+- Order-linked scrap (completion-linked) removes damaged material
+  through a `damage_out` movement and posts Dr Scrap & Wastage
+  Loss / Cr WIP at ledger cost. Standalone warehouse scrap of
+  material that never entered WIP posts Dr Scrap & Wastage Loss /
+  Cr Inventory instead, and does not reduce remaining WIP. Scrap
+  records are never deleted.
 
 ## 8. Costing and variance
 
@@ -155,6 +170,15 @@ other; estimate flag; source; optional employee and cash/bank links).
   and scrap) is spread over that completion's output (good +
   rejected + damaged). The final completion absorbs any remainder,
   including bc rounding cents, so WIP clears for the order.
+  `allocatedCost` counts only uncorrected, non-recovery
+  completions plus completion-linked scrap; corrected completions
+  (value returned to WIP by reversal), rework recoveries (credited
+  from the scrap account, never WIP), and standalone warehouse
+  scrap are excluded. Costs recorded after a partial completion
+  enter the pool and are absorbed by the next completion. Costs
+  recorded after the final completion are posted to WIP and stay
+  visible in `remainingWipCost` until a correction reopens the
+  order; they are never silently absorbed or written off.
 - Variance: planned (BOM at current costs) vs actual totals and
   unit costs, plus material usage variance (issued vs
   BOM-required-with-wastage at planned unit costs).
