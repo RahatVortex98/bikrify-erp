@@ -171,6 +171,29 @@ tracking; returns to supplier posting `return_out` movements with FEFO
 allocation and serials marked returned; supplier payments with due-amount
 guards. Branch authorization, tenant isolation, module entitlement and
 idempotency are enforced in `PurchaseService`/`SupplierService` and
-tested. POS/sales, expenses, accounting, HR and manufacturing workflows
-remain Phases 5–8. See DEVELOPMENT_LOG.md and
-docs/VERIFICATION_PHASE4.md.
+tested. Expenses, accounting, HR and manufacturing workflows remain
+Phases 6–8. See DEVELOPMENT_LOG.md and docs/VERIFICATION_PHASE4.md.
+
+## 13. What Phase 5 delivered
+
+Sales management and point of sale. `SaleService` is the single
+transactional core: draft/held sales, checkout (re-pricing from master
+data, reservation release, one ledger `sale_out` call, payment recording,
+register linkage, cost snapshots for gross profit), cancellation via
+reversal `return_in` movements, returns (new `return_in` movements,
+batch traceability from the original sale, serial restock through the
+ledger's reuse path), and exchanges (return + replacement settled as
+exchange credit in one transaction). Prices resolve customer price →
+quantity tier → variant/product price; invoice discounts are allocated
+proportionally before tax. Payments are manual records (cash, card,
+bank, bKash, Nagad, store credit, other) with due-amount guards, cash
+change handling, credit limits and computed customer dues; no gateway
+is claimed. `RegisterService` owns cashier sessions with computed
+expected cash. `ReportService` reports revenue and gross profit from
+cost snapshots and never net profit. The negative-stock tenant setting
+(`pos.allow_negative_stock`, default off, audit-logged) is enforced in
+`InventoryService::stockOut` and can never bypass batch/serial rules.
+Branch authorization, tenant isolation, entitlement checks
+(`pos.discount`, `pos.partial_payment`, `pos.returns`) and idempotency
+are enforced in the services and tested. See DEVELOPMENT_LOG.md and
+docs/VERIFICATION_PHASE5.md.

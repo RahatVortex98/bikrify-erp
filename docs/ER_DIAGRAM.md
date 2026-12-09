@@ -68,9 +68,14 @@ erDiagram
     products ||--o{ stock_reservations : reserved_as
 
     customers ||--o{ sales : buys_in
+    customers ||--o{ customer_product_prices : priced_for
+    products ||--o{ customer_product_prices : priced_as
     sales ||--o{ sale_items : contains
     sales ||--o{ sale_payments : paid_by
     sales ||--o{ sale_returns : reversed_by
+    sale_returns ||--o{ sale_return_items : contains
+    sales ||--o{ register_sessions : rung_on
+    register_sessions ||--o{ register_movements : records
     suppliers ||--o{ purchases : supplies
     purchases ||--o{ purchase_items : contains
     purchases ||--o{ purchase_payments : paid_by

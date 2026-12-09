@@ -313,10 +313,93 @@ electronics/cosmetics workflows on top of this foundation.
 - Reference sequences derive from the max row id under a lock; the
   unique per-tenant constraint is the final guard against a race.
 
-### Next steps (Phase 5)
-Awaiting user authorization. Phase 5 scope to be defined by the user;
-Phase 4 is complete and committed — nothing from Phase 5 has started.
+### Next steps (Phase 6)
+Awaiting user authorization. Phase 6 scope to be defined by the user;
+Phase 5 is complete and committed — nothing from Phase 6 has started.
 
-## Phases 5–9
+## Phase 5 — Sales Management & Point of Sale (2026-12-09)
+
+Authorized 2026-12-09 with sections 1–6 first, then sections 7–10
+(industry requirements, reports, security/negative-stock setting,
+automated tests). Built in the existing modular monolith; no Phase 1–4
+functionality removed or weakened.
+
+### What was built
+- POS terminal (Livewire): product search, barcode scan-and-add on Enter,
+  variant/unit selection, image/SKU/price/available stock, cart quantity
+  editing, unit conversion, item + invoice discounts, tax, customer
+  selection and walk-in, hold/resume carts with stock reservations, draft
+  sales, invoice preview, configurable receipt printing, keyboard shortcut
+  (`/` focuses search), responsive layout.
+- Sales invoices: sequential `INV-` references, draft/held/completed/
+  cancelled/returned states, server-side pricing (customer price, then
+  quantity tier, then variant/product price — client prices never
+  trusted), cashier + branch + warehouse + customer association, full
+  history and invoice detail, cancellation only via reversal stock
+  movements, completed invoices immutable.
+- Payments: cash/card/bank/bKash/Nagad/store credit/other, split and
+  partial payments (feature-gated), customer credit limits, dues ledger,
+  payment history, refunds as negative payment records, cash over-tender
+  recorded as change. Manual records only — no gateway claimed.
+- Inventory integration: checkout deducts through the Phase 3 ledger in
+  the same transaction (row locks, idempotency keys); FEFO, expired-batch
+  blocking, serial tracking with warranty, reservation release on cancel,
+  no direct balance overwrites, complete movement history preserved.
+- Returns/exchanges: full/partial, reasons, restock-or-damaged inspection
+  decisions, serial validation against sold serials, batch traceability
+  from original sale movements, refunds and store credit (paid portion
+  only), exchanges settled as exchange credit against the replacement
+  sale in one transaction.
+- Cash registers: cashier-specific sessions, opening cash, automatic cash
+  sale/refund movements, deposits/withdrawals/expenses, computed expected
+  closing, counted cash, differences, history.
+- Industry: grocery weight/unit conversion and batch-aware deduction,
+  clothing variants, electronics serials/warranty, cosmetics/pharmacy
+  batch+expiry+FEFO, prescription-reference requirement behind a tenant
+  setting (record-keeping only, no compliance claim), wholesale tiered
+  and customer-specific pricing, manufacturing compatibility only.
+- Reports: daily/monthly, by product/category/customer/cashier/branch,
+  payment-method breakdown, discounts/tax, returns/refunds, gross profit
+  from inventory cost snapshots, outstanding dues. Revenue vs gross
+  profit distinguished; net profit deliberately not calculated.
+- Negative-stock tenant setting (`pos.allow_negative_stock`, default off):
+  enforced in the backend ledger transaction, audit-logged on change;
+  batch/serial products can never bypass allocation rules even when on.
+- Entitlements enforced in services: `pos.discount`, `pos.partial_payment`,
+  `pos.returns`, module gates for `pos`/`sales`/`customers`/`reports`.
+
+### Test results
+- php artisan test: 150 passed (553 assertions) — 109 Phase 1–4 tests
+  still passing + 41 new Phase 5 tests across SalesPosTest (28) and
+  SalesSecurityTest (13).
+- Bugs found & fixed during testing: `SaleItem` fillable missing
+  `serial_numbers`/`prescription_ref` (mass assignment silently dropped
+  them); exchange settlement for walk-in sales (store-credit balance is
+  customer-bound — exchanges now settle as exchange credit); credit-limit
+  check unreachable on fully unpaid sales (now enforced after recalc);
+  invoice-discount tax base (allocated proportionally before tax);
+  `RegisterService` imported `BranchAccess` from the wrong namespace;
+  `returnSale` closure missing the `$fromExchange` capture; POS totals
+  duplicated in the component (now via `SaleService::computeTotals`).
+
+### Known limitations (Phase 5 — honest)
+- True parallel concurrency untested (needs MySQL, Phase 9); evidence is
+  idempotency-key deduplication, sequential over-draw guards, and
+  `lockForUpdate` code paths.
+- Live MySQL 8 verification not yet done.
+- No payment gateway (manual only). No receipt printer hardware
+  integration — printing uses the browser print dialog.
+- No barcode label printing/scanner hardware mode; barcode input is
+  search by code with Enter-to-add.
+- Exchange credit above the replacement total is forfeited for walk-in
+  sales (no customer account to hold it).
+- Cancelling a paid sale reverses stock but does not auto-refund money;
+  use the returns flow for refunds.
+- Receipt settings cover header/footer text only (no logo/layout options).
+- No sales PDF/Excel export yet; reports are on-screen only.
+- Reference sequences derive from the max row id under a lock; the
+  unique per-tenant constraint is the final guard against a race.
+
+## Phases 6–9
 Not started. Each phase gets its own log entry with files, migrations,
 commands, test results, limitations, next steps.
