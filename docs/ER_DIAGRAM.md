@@ -1,7 +1,7 @@
-# Bikrify ERP — ER Diagram (Phase 1 core + forward schema)
+# Bikrify ERP — ER Diagram (Phases 1–3 implemented + forward schema)
 
-Mermaid ER diagram. Phase 1 implements the **Platform / Tenancy / Auth** groups
-plus empty-shell tables needed for navigation; Phases 3–8 add the remaining
+Mermaid ER diagram. Phases 1–3 implement the **Platform / Tenancy / Auth**,
+**Catalog** and **Inventory ledger** groups; Phases 4–8 add the remaining
 groups exactly as drawn. All tenant-owned tables carry `tenant_id`.
 
 ```mermaid
@@ -42,18 +42,29 @@ erDiagram
     categories ||--o{ products : groups
     brands ||--o{ products : brands
     units ||--o{ products : measured_in
-    units ||--o{ unit_conversions : converts
+    units ||--o{ units : converts_to
     products ||--o{ product_variants : has
-    products ||--o{ inventory_batches : tracked_in
+    products ||--o{ product_images : pictured_in
+    products ||--o{ product_price_tiers : priced_by
+    products ||--o{ product_bundle_components : bundled_as
+    product_bundle_components }o--|| products : contains
+    products ||--o{ batches : tracked_in
+    products ||--o{ serial_numbers : serialized_as
     products ||--o{ stock_balances : stocked_as
     products ||--o{ sale_items : sold_as
     products ||--o{ purchase_items : bought_as
 
     warehouses ||--o{ stock_balances : holds
+    branches ||--o{ stock_balances : holds
+    batches ||--o{ stock_balances : batched_as
     stock_balances ||--o{ stock_movements : changes_via
-    inventory_batches ||--o{ stock_movements : issued_from
+    batches ||--o{ stock_movements : issued_from
     stock_movements }o--|| sales : caused_by
     stock_movements }o--|| purchases : caused_by
+    stock_transfers ||--o{ stock_transfer_items : contains
+    stock_adjustments ||--o{ stock_adjustment_items : contains
+    stock_counts ||--o{ stock_count_items : contains
+    products ||--o{ stock_reservations : reserved_as
 
     customers ||--o{ sales : buys_in
     sales ||--o{ sale_items : contains
@@ -62,7 +73,7 @@ erDiagram
     suppliers ||--o{ purchases : supplies
     purchases ||--o{ purchase_items : contains
     purchases ||--o{ purchase_payments : paid_by
-    purchase_items ||--o{ inventory_batches : creates
+    purchase_items ||--o{ batches : creates
 
     accounts ||--o{ journal_entry_lines : posted_to
     journal_entries ||--o{ journal_entry_lines : contains
@@ -78,10 +89,22 @@ erDiagram
     production_orders ||--o{ production_order_items : produces
 ```
 
-## Key constraints (enforced in migrations)
+## Key constraints (enforced in migrations and services)
 
-- `UNIQUE(tenant_id, sku)` on products; `UNIQUE(tenant_id, batch_number, product_id)` on inventory_batches.
+- `UNIQUE(tenant_id, sku)` on products and `UNIQUE(tenant_id, sku)` /
+  `UNIQUE(tenant_id, barcode)` on product_variants at the DB level; the
+  shared SKU/barcode namespace across products + variants (case-insensitive)
+  is enforced in `ProductService::assertCodeAvailable`.
+- `UNIQUE(tenant_id, product_id, variant_id, batch_number)` on batches;
+  `UNIQUE(tenant_id, product_id, serial_number)` on serial_numbers.
+- `UNIQUE(tenant_id, branch_id, warehouse_id, product_id, variant_id,
+  batch_id)` on stock_balances (`variant_id`/`batch_id` use the `0` sentinel
+  for "none", so the key works identically on MySQL and SQLite).
+- `UNIQUE(tenant_id, idempotency_key)` on stock_movements (nullable; NULL
+  keys are distinct). Movements are insert-only (no `updated_at`).
+- `UNIQUE(tenant_id, slug)` on categories/brands; `UNIQUE(tenant_id, name)`
+  on units; `UNIQUE(tenant_id, reference)` on transfers/adjustments/counts.
 - `UNIQUE(tenant_id, email)` on users/customers/suppliers where applicable; platform users (`tenant_id NULL`) unique on email globally.
-- `CHECK`/app-level: journal entries balanced; `stock_balances.quantity >= 0` for non-negative items; batch `expiry_date >= manufacturing_date` when both present; serialized items unique active serial.
+- App-level: journal entries balanced (Phase 7); batch `expiry_date >= manufacturing_date` is enforced in `InventoryService::resolveBatch` on batch creation; serialized items unique active serial.
 - Indexes: `(tenant_id, created_at)` on transactions; `(tenant_id, product_id, warehouse_id)` on stock; `(tenant_id, expiry_date)` on batches (FEFO + expiry alerts).
-- Decimals: money `decimal(15,2)`, quantities `decimal(15,3)`, costs `decimal(15,4)` where unit-cost precision matters.
+- Decimals: money `decimal(15,2)`, quantities `decimal(15,4)` in stock tables (Phase 1 shells used `decimal(15,3)` for `min_stock`), costs `decimal(15,4)` where unit-cost precision matters.

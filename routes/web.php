@@ -8,6 +8,8 @@ use App\Http\Controllers\Auth\RegisteredUserController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\InvitationAcceptController;
 use App\Http\Controllers\OnboardingController;
+use App\Http\Controllers\ProductExportController;
+use App\Http\Controllers\ProductImageController;
 use App\Http\Controllers\PublicSiteController;
 use App\Http\Controllers\TenantDashboardController;
 use App\Http\Controllers\TenantSettingsController;
@@ -74,6 +76,26 @@ Route::middleware(['auth', 'tenant', 'verified', 'subscription.usable'])->prefix
     Route::get('/billing/change-plan', [BillingController::class, 'changePlanForm'])->name('billing.change-plan');
     Route::post('/billing/change-plan', [BillingController::class, 'storeChangePlan'])->name('billing.change-plan.store');
     Route::post('/billing/change-plan/cancel', [BillingController::class, 'cancelChangeRequest'])->name('billing.change-plan.cancel');
+
+    // ---------- Phase 3: catalog & inventory ----------
+    Route::middleware('entitled:module,products')->group(function (): void {
+        Route::get('/products', fn () => view('app.products'))->name('products');
+        Route::get('/catalog', fn () => view('app.catalog'))->name('catalog');
+        Route::get('/products/export', [ProductExportController::class, 'export'])->name('products.export');
+        Route::get('/product-images/{image}', [ProductImageController::class, 'show'])->name('product-images.show');
+        Route::get('/products/{product}/image', [ProductImageController::class, 'productPrimary'])->name('products.image');
+    });
+    Route::middleware('entitled:module,inventory')->group(function (): void {
+        Route::get('/inventory', fn () => view('app.inventory'))->name('inventory');
+        Route::get('/inventory/operations', fn () => view('app.inventory-operations'))->name('inventory.operations');
+        Route::get('/inventory/counts', fn () => view('app.inventory-counts'))->name('inventory.counts');
+    });
+    Route::middleware('entitled:feature,inventory.transfers')->group(function (): void {
+        Route::get('/inventory/transfers', fn () => view('app.inventory-transfers'))->name('inventory.transfers');
+    });
+    Route::middleware('entitled:feature,inventory.adjustments')->group(function (): void {
+        Route::get('/inventory/adjustments', fn () => view('app.inventory-adjustments'))->name('inventory.adjustments');
+    });
 });
 
 // Billing: reachable without a usable subscription (and without verification)

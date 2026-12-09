@@ -6,8 +6,8 @@ Multi-tenant, multi-industry ERP SaaS for Bangladesh (BDT, Asia/Dhaka, English/B
 One shared codebase; each customer is an isolated tenant. Bikrify owns the platform
 and manages subscriptions; customers buy access, not separate copies.
 
-> **Status: Phase 2 complete (SaaS platform).** Phases 3–9 are tracked in
-> `DEVELOPMENT_LOG.md`. POS, inventory movements, accounting, HR, pharmacy FEFO
+> **Status: Phase 3 complete (product catalog & inventory ledger).** Phases 4–9 are tracked in
+> `DEVELOPMENT_LOG.md`. POS/sales, purchases, accounting, HR, pharmacy workflows
 > and manufacturing are **not yet built** — nothing unfinished is presented as complete.
 
 ## Stack (as specified — Laravel 13 NOT used)

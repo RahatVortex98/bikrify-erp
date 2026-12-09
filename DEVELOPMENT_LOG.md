@@ -155,6 +155,87 @@ Status: COMPLETE 2026-12-09 (verified this turn)
 Shared retail foundation: categories/units, full product catalog, POS/sales,
 customers/suppliers ledgers, purchases, inventory movements, expenses, reports.
 
-## Phases 3–9
+## Phase 3 — Product catalog & inventory foundation (2026-12-09)
+
+### Completed
+- Catalog: categories + subcategories, brands, units with base-unit
+  conversions (CatalogService, CatalogManager Livewire); products with SKU,
+  barcode, category/brand/unit, purchase/selling/wholesale + tiered pricing,
+  tax, status, images on the private disk with a tenant-gated serving route,
+  industry attributes (pharmacy generic/strength/dosage/prescription flag,
+  electronics warranty/serial flags, grocery perishable/weight-based,
+  manufacturing classification foundation); variants with own SKU/barcode
+  and prices; bundle/composite products with circular-reference rejection;
+  product limit enforced from entitlements; duplicate SKU/barcode prevention
+  across products + variants within a tenant (case-insensitive, service-level).
+- CSV product import (atomic: any bad row rolls the whole file back, all row
+  errors reported) and tenant-scoped CSV export (native fgetcsv/fputcsv, no
+  new dependency; Excel files must be saved as CSV).
+- Inventory ledger: stock_balances + immutable stock_movements (no
+  updated_at, insert-only), opening stock (once per balance key), stock
+  in/out with weighted-average cost valuation, FEFO allocation
+  (earliest-expiry first, expired excluded, unbatched last), expired-batch
+  sale/transfer blocking, serial-number tracking with warranty expiry,
+  reservations (available = on-hand minus reserved), transfers
+  (draft → approve/reserve → complete with both ledger legs → cancel),
+  adjustments (draft → approve, signed quantities), counts (system snapshot
+  → reconcile variances as new movements only), low-stock and expired-stock
+  reporting, movement history. All operations transactional with row locks
+  and per-operation idempotency keys.
+- Security: BranchAccess enforcement on every inventory read/write
+  (accessibleBranchIds), tenant-scoped lookups everywhere (foreign IDs 404),
+  entitlement gating via `entitled:module,products|inventory` and
+  `entitled:feature,inventory.transfers|adjustments` (Basic plan correctly
+  403s on transfers/adjustments), audit logging for all catalog/inventory
+  actions, tenant-gated image routes. Sidebar navigation now links to the
+  real Phase 3 pages, gated by entitlements.
+- Docs: ER diagram, architecture invariants, this log, README, and
+  docs/VERIFICATION_PHASE3.md updated.
+
+### Commands
+- php artisan migrate (Phase 3 migration 000201), php artisan test,
+  php artisan migrate:rollback --step=1 + migrate (rollback fixed: indexes
+  dropped before columns for SQLite), php artisan migrate:fresh --seed
+  --force, live smoke on :8125 (public pages 200, protected pages 302 to
+  /login), route:list (77 routes).
+
+### Test results
+- php artisan test: 83 passed (344 assertions) — 46 Phase 1+2 tests still
+  passing + 37 new Phase 3 tests across ProductCatalogTest (13),
+  InventoryOperationsTest (14), InventorySecurityTest (10).
+- Bugs found & fixed during testing: EnsureEntitled middleware parameter
+  syntax (comma-separated, not colon — no Phase 1/2 route had used it);
+  migration rollback failure on SQLite (index on dropped column);
+  Blade `$collection->count` → `count()`; import CSV missing-column guard.
+
+### Known limitations (Phase 3 — honest)
+- True parallel concurrency was NOT tested: SQLite in-memory tests prove
+  idempotency-key deduplication and sequential over-draw protection; the
+  lockForUpdate code path exists but parallel-thread verification needs
+  MySQL and belongs to Phase 9.
+- Live MySQL 8 verification not performed (no server in sandbox); migration
+  uses MySQL-compatible types and the 0-sentinel composite keys, but this is
+  static compatibility only.
+- Stock counts do not freeze the location: movements posted between count
+  creation and completion apply against current balances using the snapshot
+  variance. Complete counts promptly; a freeze mechanism is a Phase 9
+  operations concern.
+- Serial transfers reserve serials by quantity without a transfer reference
+  on the serial row; cancelling restores only serials of the transfer's
+  products at the source location. Concurrent serial transfers of the same
+  product from one location should be completed sequentially.
+- Product images: no image resizing/thumbnails; storage limit is not
+  enforced against the plan's storage_mb entitlement yet.
+- No barcode-scanner/printing support yet (POS, Phase 4). No purchase or
+  sales linkage to stock yet: stock-in/out are manual operations until
+  Phases 4/6 wire purchases and POS to the ledger.
+- FEFO preview in the UI is read-only; the service performs the allocation.
+
+### Next steps (Phase 4)
+Retail industry workflows: POS/sales with the ledger, customer/supplier
+ledgers, purchases receiving into stock, expenses, grocery/clothing/
+electronics/cosmetics workflows on top of this foundation.
+
+## Phases 4–9
 Not started. See prompt §§46. Each phase gets its own log entry with files,
 migrations, commands, test results, limitations, next steps.

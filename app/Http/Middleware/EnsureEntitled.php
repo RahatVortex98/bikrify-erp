@@ -8,7 +8,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/** Usage: ->middleware('entitled:module:pos') or 'entitled:feature:pos.barcode_scan' */
+/** Usage: ->middleware('entitled:module,pos') or 'entitled:feature,pos.barcode_scan' */
 final class EnsureEntitled
 {
     public function handle(Request $request, Closure $next, string $type, string $key): Response

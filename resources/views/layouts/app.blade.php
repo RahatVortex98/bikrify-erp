@@ -22,6 +22,22 @@
             @if(empty($modules))
                 <a href="{{ route('app.dashboard') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Dashboard</a>
             @endif
+            @php $navTenant = \App\Support\Tenancy\TenantContext::get(); $ent = $navTenant ? app(\App\Services\EntitlementService::class) : null; @endphp
+            @if($ent && $ent->moduleEnabled($navTenant, 'products'))
+                <a href="{{ route('app.products') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Products</a>
+                <a href="{{ route('app.catalog') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Catalog Settings</a>
+            @endif
+            @if($ent && $ent->moduleEnabled($navTenant, 'inventory'))
+                <a href="{{ route('app.inventory') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Inventory</a>
+                <a href="{{ route('app.inventory.operations') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Stock Operations</a>
+                <a href="{{ route('app.inventory.counts') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Stock Counts</a>
+            @endif
+            @if($ent && $ent->featureEnabled($navTenant, 'inventory.transfers'))
+                <a href="{{ route('app.inventory.transfers') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Stock Transfers</a>
+            @endif
+            @if($ent && $ent->featureEnabled($navTenant, 'inventory.adjustments'))
+                <a href="{{ route('app.inventory.adjustments') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Stock Adjustments</a>
+            @endif
             <a href="{{ route('app.onboarding') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Onboarding</a>
             <a href="{{ route('app.settings') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Business Settings</a>
             <a href="{{ route('app.billing.history') }}" class="block rounded-lg px-3 py-2 hover:bg-white/10 hover:text-white">Billing History</a>

@@ -80,9 +80,22 @@ is claimed until configured and tested. Scheduler: daily job moves
 ## 6. Money, stock, accounting invariants
 
 - Money: `decimal(15,2)` (BDT), never float. Tax/discount computed server-side.
-- Stock: every change = `stock_movements` row + `stock_balances` update inside a
-  DB transaction with `lockForUpdate()` on the balance row. FEFO: allocate from
-  `inventory_batches` ordered by `expiry_date`, excluding expired/blocked.
+- Stock (implemented in Phase 3, `InventoryService`): every change =
+  `stock_movements` row + `stock_balances` update inside a DB transaction
+  with `lockForUpdate()` on the balance row. Movements are insert-only; the
+  model has no `updated_at` and no update/delete path exists. FEFO: outbound
+  stock without an explicit batch is allocated from `batches` ordered by
+  `expiry_date` ascending (nulls last, unbatched stock last), excluding
+  expired batches; explicit sale/transfer from an expired batch is rejected.
+  Valuation is weighted average cost per balance key. Reservations hold
+  `reserved_quantity` against available stock (`quantity - reserved`).
+  Transfers post `transfer_out` + `transfer_in` legs at the source average
+  cost; adjustments and counts post signed `adjustment_*` / `count_*`
+  movements. Duplicate submissions are ignored via per-tenant
+  `idempotency_key` on movements. Branch access is enforced by
+  `BranchAccess` (service + UI), never by frontend filtering alone.
+  `variant_id`/`batch_id` use the `0` sentinel for "none" in stock tables so
+  composite unique keys behave identically on MySQL and SQLite.
 - Accounting (Phase 7): every journal entry balanced (sum debits == credits),
   posted entries immutable except via reversing entry; reports read from ledger.
 - Sales: idempotency key on POS submit; completed sales never deleted —
@@ -110,3 +123,28 @@ with real DB values, public site pages, tenant dashboard with real KPIs,
 tenant-isolation + entitlement tests passing. Phases 2–9 remain open and are
 tracked in `DEVELOPMENT_LOG.md` — nothing is claimed complete beyond what
 tests prove.
+
+## 10. What Phase 2 delivered
+
+Package management (Livewire), custom agreements + manual entitlements,
+industry profile configuration, 9-step resumable onboarding wizard, tenant
+profile/logo/branches/team/invitations, upgrade/downgrade workflows with a
+usage guard, billing + subscription history, audit logging throughout.
+See DEVELOPMENT_LOG.md and docs/VERIFICATION_PHASE2.md.
+
+## 11. What Phase 3 delivered
+
+Product catalog and inventory foundation: categories/subcategories, brands,
+units with base-unit conversions, full products (pricing incl. wholesale and
+tiered pricing, tax, status, images on the private disk, industry attributes
+for pharmacy/electronics/grocery/wholesale/manufacturing), variants with
+their own SKU/barcode, bundle/composite products, CSV import (atomic) and
+export; and a stock movement ledger (`stock_balances` + immutable
+`stock_movements`) with opening stock, stock in/out, FEFO batch allocation,
+expiry blocking, serial tracking, weighted-average valuation, low-stock and
+expired-stock reporting, reservations, transfers (draft → approve/reserve →
+complete/cancel), adjustments (draft → approve) and stock counts (snapshot →
+reconcile variances). Branch authorization is enforced on every inventory
+read/write; tenant isolation and entitlement gating are tested. POS/sales,
+purchases, expenses, accounting, HR and manufacturing workflows remain
+Phases 4–8. See DEVELOPMENT_LOG.md and docs/VERIFICATION_PHASE3.md.
