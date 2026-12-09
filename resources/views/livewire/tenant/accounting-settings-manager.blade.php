@@ -44,6 +44,10 @@
         @foreach($fiscalYears as $fy)
             <div class="mt-3">
                 <p><strong>{{ $fy->name }}</strong> · {{ $fy->start_date->format('d M Y') }} – {{ $fy->end_date->format('d M Y') }} · {{ $fy->status }}</p>
+                <div class="mt-1 flex flex-wrap gap-2">
+                    @if($fy->status === 'open')<button type="button" wire:click="closeFiscalYear({{ $fy->id }})" class="rounded border border-slate-300 px-2 py-0.5">Close year (transfer profit/loss to Retained Earnings)</button>@else<button type="button" wire:click="reopenFiscalYear({{ $fy->id }})" class="rounded border border-slate-300 px-2 py-0.5">Reopen year (reverse closing entry)</button>@endif
+                    <button type="button" wire:click="initializeAccounting" class="rounded border border-slate-300 px-2 py-0.5">Initialize / repair accounting defaults</button>
+                </div>
                 <div class="mt-1 flex flex-wrap gap-1">
                     @foreach($fy->periods as $p)
                         <span class="rounded border border-slate-200 px-2 py-0.5 text-xs">{{ $p->name }} ({{ $p->status }})

@@ -91,51 +91,98 @@ final class AccountingService
 
     public function ensureChartOfAccounts(Tenant $tenant): void
     {
-        if (Account::where('tenant_id', $tenant->id)->exists()) {
-            $this->ensureFiscalYear($tenant);
-            $this->ensureMappings($tenant);
+        $this->ensureDefaults($tenant);
+    }
 
-            return;
-        }
-
-        DB::transaction(function () use ($tenant): void {
+    /**
+     * Idempotent initialization / repair for any tenant, including
+     * tenants created before Phase 6. Creates only missing default
+     * records; existing accounts, mappings, journals and balances are
+     * never overwritten. Returns counts of records created.
+     */
+    private function ensureDefaults(Tenant $tenant): array
+    {
+        return DB::transaction(function () use ($tenant): array {
+            $created = ['accounts' => 0, 'cash_bank_accounts' => 0, 'expense_categories' => 0, 'tax_rates' => 0];
             $byCode = [];
             foreach (self::DEFAULT_ACCOUNTS as [$code, $name, $type, $normal, $parentCode, $mapping]) {
-                $account = Account::create([
+                $existing = Account::where('tenant_id', $tenant->id)->where('code', $code)->first();
+                if ($existing) {
+                    $byCode[$code] = $existing;
+                    continue;
+                }
+                $byCode[$code] = Account::create([
                     'tenant_id' => $tenant->id,
                     'parent_id' => $parentCode ? $byCode[$parentCode]->id : null,
                     'code' => $code, 'name' => $name, 'type' => $type,
                     'normal_balance' => $normal, 'is_system' => true, 'is_active' => true,
+                    // Group/header accounts (no parent) are structural.
+                    'is_postable' => $parentCode !== null,
                 ]);
-                $byCode[$code] = $account;
+                $created['accounts']++;
             }
+            // Correct postability of the five system group accounts for
+            // tenants whose chart predates the is_postable flag. Custom
+            // tenant accounts are never touched here.
+            Account::where('tenant_id', $tenant->id)->where('is_system', true)
+                ->whereIn('code', ['1000', '2000', '3000', '4000', '5000'])
+                ->where('is_postable', true)->update(['is_postable' => false]);
             $this->ensureMappings($tenant);
             $this->ensureFiscalYear($tenant);
 
-            CashBankAccount::firstOrCreate(
+            $cash = CashBankAccount::firstOrCreate(
                 ['tenant_id' => $tenant->id, 'name' => 'Cash in Hand'],
                 ['account_id' => $byCode['1010']->id, 'type' => CashBankAccount::CASH, 'provider' => 'cash', 'is_active' => true],
             );
-            CashBankAccount::firstOrCreate(
+            $created['cash_bank_accounts'] += $cash->wasRecentlyCreated ? 1 : 0;
+            $bank = CashBankAccount::firstOrCreate(
                 ['tenant_id' => $tenant->id, 'name' => 'Bank Account'],
                 ['account_id' => $byCode['1020']->id, 'type' => CashBankAccount::BANK, 'provider' => 'bank', 'is_active' => true],
             );
+            $created['cash_bank_accounts'] += $bank->wasRecentlyCreated ? 1 : 0;
             foreach ([
                 ['Rent', '5020'], ['Salaries', '5030'], ['Utilities', '5040'],
                 ['Transportation', '5050'], ['Marketing', '5060'],
                 ['Office Expenses', '5070'], ['Other Expenses', '5090'],
             ] as [$name, $code]) {
-                ExpenseCategory::firstOrCreate(
+                $category = ExpenseCategory::firstOrCreate(
                     ['tenant_id' => $tenant->id, 'name' => $name],
                     ['account_id' => $byCode[$code]->id, 'is_active' => true],
                 );
+                $created['expense_categories'] += $category->wasRecentlyCreated ? 1 : 0;
             }
-            TaxRate::firstOrCreate(
+            $tax = TaxRate::firstOrCreate(
                 ['tenant_id' => $tenant->id, 'name' => 'VAT 15%'],
                 ['rate' => 15, 'account_id' => $byCode['2050']->id,
                     'effective_from' => now()->toDateString(), 'is_active' => true],
             );
+            $created['tax_rates'] += $tax->wasRecentlyCreated ? 1 : 0;
+
+            return $created;
         });
+    }
+
+    /**
+     * Safe, repeatable initialization for pre-Phase 6 tenants (and any
+     * tenant whose defaults are incomplete). Permission-gated and audit
+     * logged; see ensureDefaults() for the no-overwrite guarantees.
+     */
+    public function initializeAccounting(Tenant $tenant, User $actor): array
+    {
+        $this->requirePermission($actor, 'accounting.accounts.manage');
+        $created = $this->ensureDefaults($tenant);
+        AuditService::log('accounting.initialized', $tenant->id, $actor, Tenant::class, $tenant->id, null, $created);
+
+        return $created;
+    }
+
+    /** The fiscal year containing a date (falls back to the latest year that started on or before it). */
+    public function fiscalYearForDate(Tenant $tenant, string $date): ?FiscalYear
+    {
+        return FiscalYear::where('tenant_id', $tenant->id)
+            ->where('start_date', '<=', $date)->where('end_date', '>=', $date)->first()
+            ?? FiscalYear::where('tenant_id', $tenant->id)->where('start_date', '<=', $date)->orderByDesc('start_date')->first()
+            ?? FiscalYear::where('tenant_id', $tenant->id)->orderBy('start_date')->first();
     }
 
     private function ensureMappings(Tenant $tenant): void
@@ -301,14 +348,116 @@ final class AccountingService
         return $period->fresh();
     }
 
+    /**
+     * Year-end closing. Posts one closing journal dated the fiscal year's
+     * last day that zeroes every income and expense account into
+     * Retained Earnings (profit increases it, loss decreases it), then
+     * locks all periods and marks the year closed. Duplicate closing is
+     * prevented by the year status and by the posted-closing-journal
+     * guard. The closing journal is posted before periods are locked,
+     * inside the same transaction. After closing, the balance sheet
+     * carries the profit/loss inside Retained Earnings and the nominal
+     * accounts net to zero for that year; the journal register still
+     * shows the original activity plus the closing entry.
+     */
     public function closeFiscalYear(FiscalYear $fy, User $actor): FiscalYear
     {
         $this->requirePermission($actor, 'accounting.periods.manage');
-        $fy->periods()->update(['status' => AccountingPeriod::LOCKED]);
-        $fy->update(['status' => FiscalYear::CLOSED]);
-        AuditService::log('accounting.fiscal_year_closed', $fy->tenant_id, $actor, FiscalYear::class, $fy->id, null, ['name' => $fy->name]);
+        if ($fy->status === FiscalYear::CLOSED) {
+            throw ValidationException::withMessages(['fiscal_year' => 'This fiscal year is already closed. Reopen it for a controlled correction instead of closing it again.']);
+        }
 
-        return $fy->fresh();
+        return DB::transaction(function () use ($fy, $actor): FiscalYear {
+            $locked = FiscalYear::where('tenant_id', $fy->tenant_id)->where('id', $fy->id)->lockForUpdate()->firstOrFail();
+            if ($locked->status === FiscalYear::CLOSED) {
+                throw ValidationException::withMessages(['fiscal_year' => 'This fiscal year is already closed.']);
+            }
+            if (JournalEntry::where('tenant_id', $locked->tenant_id)->where('type', JournalEntry::CLOSING)
+                ->where('source_type', FiscalYear::class)->where('source_id', $locked->id)
+                ->where('status', JournalEntry::POSTED)->exists()) {
+                throw ValidationException::withMessages(['fiscal_year' => 'A posted closing entry already exists for this fiscal year.']);
+            }
+
+            $tenant = $locked->tenant;
+            $start = $locked->start_date->toDateString();
+            $end = $locked->end_date->toDateString();
+            $retained = $this->mappingAccount($tenant, AccountMapping::RETAINED_EARNINGS);
+            $lines = [];
+            $reDebit = '0';
+            $reCredit = '0';
+            foreach (Account::where('tenant_id', $tenant->id)->whereIn('type', [Account::INCOME, Account::EXPENSE])->orderBy('code')->get() as $account) {
+                $debit = (float) JournalLine::where('tenant_id', $tenant->id)->where('account_id', $account->id)
+                    ->whereHas('entry', fn ($q) => $q->whereIn('status', [JournalEntry::POSTED, JournalEntry::REVERSED])->whereDate('entry_date', '>=', $start)->whereDate('entry_date', '<=', $end))
+                    ->sum('debit');
+                $credit = (float) JournalLine::where('tenant_id', $tenant->id)->where('account_id', $account->id)
+                    ->whereHas('entry', fn ($q) => $q->whereIn('status', [JournalEntry::POSTED, JournalEntry::REVERSED])->whereDate('entry_date', '>=', $start)->whereDate('entry_date', '<=', $end))
+                    ->sum('credit');
+                $net = bcsub(number_format($debit, 2, '.', ''), number_format($credit, 2, '.', ''), 2);
+                if (bccomp($net, '0', 2) > 0) {
+                    // Debit balance (e.g. expenses, sales returns): credit the account, debit retained earnings.
+                    $lines[] = ['account_id' => $account->id, 'debit' => 0, 'credit' => (float) $net, 'description' => 'Year-end closing '.$locked->name];
+                    $reDebit = bcadd($reDebit, $net, 2);
+                } elseif (bccomp($net, '0', 2) < 0) {
+                    // Credit balance (e.g. revenue): debit the account, credit retained earnings.
+                    $amount = bcsub('0', $net, 2);
+                    $lines[] = ['account_id' => $account->id, 'debit' => (float) $amount, 'credit' => 0, 'description' => 'Year-end closing '.$locked->name];
+                    $reCredit = bcadd($reCredit, $amount, 2);
+                }
+            }
+
+            $journal = null;
+            if (count($lines) >= 1 && (bccomp($reDebit, '0', 2) > 0 || bccomp($reCredit, '0', 2) > 0)) {
+                if (bccomp($reDebit, '0', 2) > 0) {
+                    $lines[] = ['account_id' => $retained->id, 'debit' => (float) $reDebit, 'credit' => 0, 'description' => 'Year-end closing '.$locked->name];
+                }
+                if (bccomp($reCredit, '0', 2) > 0) {
+                    $lines[] = ['account_id' => $retained->id, 'debit' => 0, 'credit' => (float) $reCredit, 'description' => 'Year-end closing '.$locked->name];
+                }
+                $attempt = JournalEntry::where('tenant_id', $tenant->id)->where('type', JournalEntry::CLOSING)
+                    ->where('source_type', FiscalYear::class)->where('source_id', $locked->id)->count() + 1;
+                $journal = app(JournalService::class)->postOnce($tenant, $actor, [
+                    'entry_date' => $end, 'type' => JournalEntry::CLOSING,
+                    'source_type' => FiscalYear::class, 'source_id' => $locked->id,
+                    'description' => 'Year-end closing '.$locked->name, 'lines' => $lines,
+                ], 'fy-close:'.$locked->id.':'.$attempt);
+            }
+
+            $locked->periods()->update(['status' => AccountingPeriod::LOCKED]);
+            $locked->update(['status' => FiscalYear::CLOSED]);
+            AuditService::log('accounting.fiscal_year_closed', $locked->tenant_id, $actor, FiscalYear::class, $locked->id, null, ['name' => $locked->name, 'closing_journal_id' => $journal?->id]);
+
+            return $locked->fresh();
+        });
+    }
+
+    /**
+     * Controlled correction for a closed year: reverses the closing
+     * journal (requires accounting.reverse), unlocks the periods and
+     * reopens the year. Re-closing afterwards posts a new closing
+     * journal under a fresh idempotency key; the reversed closing entry
+     * is never edited or deleted.
+     */
+    public function reopenFiscalYear(FiscalYear $fy, User $actor): FiscalYear
+    {
+        $this->requirePermission($actor, 'accounting.periods.manage');
+        if ($fy->status !== FiscalYear::CLOSED) {
+            throw ValidationException::withMessages(['fiscal_year' => 'Only a closed fiscal year can be reopened.']);
+        }
+
+        return DB::transaction(function () use ($fy, $actor): FiscalYear {
+            $locked = FiscalYear::where('tenant_id', $fy->tenant_id)->where('id', $fy->id)->lockForUpdate()->firstOrFail();
+            $closing = JournalEntry::where('tenant_id', $locked->tenant_id)->where('type', JournalEntry::CLOSING)
+                ->where('source_type', FiscalYear::class)->where('source_id', $locked->id)
+                ->where('status', JournalEntry::POSTED)->orderByDesc('id')->first();
+            if ($closing) {
+                app(JournalService::class)->reverse($closing, $actor, ['description' => 'Reopen '.$locked->name]);
+            }
+            $locked->periods()->update(['status' => AccountingPeriod::OPEN]);
+            $locked->update(['status' => FiscalYear::OPEN]);
+            AuditService::log('accounting.fiscal_year_reopened', $locked->tenant_id, $actor, FiscalYear::class, $locked->id, null, ['name' => $locked->name]);
+
+            return $locked->fresh();
+        });
     }
 
     // ------------------------------------------------------------------

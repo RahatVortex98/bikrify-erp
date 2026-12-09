@@ -105,6 +105,50 @@ class AccountingSettingsManager extends Component
         }
     }
 
+    public function initializeAccounting(AccountingService $service): void
+    {
+        try {
+            $created = $service->initializeAccounting($this->tenant(), auth()->user());
+            $this->message = 'Accounting defaults checked. Created: '.json_encode($created).' Existing records, custom settings, journals and balances were not changed.';
+        } catch (ValidationException|AuthorizationException $e) {
+            if ($e instanceof ValidationException) {
+                $this->surface($e);
+            } else {
+                $this->addError('permission', $e->getMessage());
+            }
+        }
+    }
+
+    public function closeFiscalYear(int $id, AccountingService $service): void
+    {
+        try {
+            $fy = FiscalYear::where('tenant_id', $this->tenant()->id)->findOrFail($id);
+            $service->closeFiscalYear($fy, auth()->user());
+            $this->message = 'Fiscal year '.$fy->name.' closed: income and expense accounts were transferred to Retained Earnings and all periods are locked.';
+        } catch (ValidationException|AuthorizationException $e) {
+            if ($e instanceof ValidationException) {
+                $this->surface($e);
+            } else {
+                $this->addError('permission', $e->getMessage());
+            }
+        }
+    }
+
+    public function reopenFiscalYear(int $id, AccountingService $service): void
+    {
+        try {
+            $fy = FiscalYear::where('tenant_id', $this->tenant()->id)->findOrFail($id);
+            $service->reopenFiscalYear($fy, auth()->user());
+            $this->message = 'Fiscal year '.$fy->name.' reopened: the closing entry was reversed (never deleted) and periods are unlocked.';
+        } catch (ValidationException|AuthorizationException $e) {
+            if ($e instanceof ValidationException) {
+                $this->surface($e);
+            } else {
+                $this->addError('permission', $e->getMessage());
+            }
+        }
+    }
+
     public function toggleTaxRate(int $id): void
     {
         $rate = TaxRate::where('tenant_id', $this->tenant()->id)->findOrFail($id);

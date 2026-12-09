@@ -325,6 +325,16 @@ final class JournalService
             if (! $account->is_active) {
                 throw ValidationException::withMessages(['account' => "Account {$account->code} {$account->name} is inactive."]);
             }
+            if (! $account->is_postable) {
+                throw ValidationException::withMessages(['account' => "Account {$account->code} {$account->name} is a group/header account and cannot accept journal lines. Post to a leaf account instead."]);
+            }
+            // Party dimensions must belong to the same tenant.
+            if (! empty($line['customer_id']) && ! \App\Models\Customer::where('tenant_id', $tenant->id)->where('id', (int) $line['customer_id'])->exists()) {
+                throw ValidationException::withMessages(['account' => 'A journal line references a customer from another business.']);
+            }
+            if (! empty($line['supplier_id']) && ! \App\Models\Supplier::where('tenant_id', $tenant->id)->where('id', (int) $line['supplier_id'])->exists()) {
+                throw ValidationException::withMessages(['account' => 'A journal line references a supplier from another business.']);
+            }
             $debit = round((float) ($line['debit'] ?? 0), 2);
             $credit = round((float) ($line['credit'] ?? 0), 2);
             if ($debit < 0 || $credit < 0) {

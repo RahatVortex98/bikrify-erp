@@ -29,6 +29,7 @@ class JournalEntry extends Model
     public const OPENING = 'opening';
     public const REVERSAL = 'reversal';
     public const REGISTER = 'register';
+    public const CLOSING = 'closing';
 
     protected $fillable = [
         'tenant_id', 'branch_id', 'reference', 'entry_date', 'type',

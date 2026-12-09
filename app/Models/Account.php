@@ -20,10 +20,10 @@ class Account extends Model
 
     protected $fillable = [
         'tenant_id', 'parent_id', 'code', 'name', 'type', 'normal_balance',
-        'description', 'is_system', 'is_active',
+        'description', 'is_system', 'is_active', 'is_postable',
     ];
 
-    protected $casts = ['is_system' => 'boolean', 'is_active' => 'boolean'];
+    protected $casts = ['is_system' => 'boolean', 'is_active' => 'boolean', 'is_postable' => 'boolean'];
 
     public function parent()
     {

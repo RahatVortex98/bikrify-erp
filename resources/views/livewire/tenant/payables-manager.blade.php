@@ -31,6 +31,25 @@
             </tbody></table>
         </div>
         @endif
+        @if($reconciliation)
+        <div class="rounded-xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
+            <h2 class="font-semibold">Reconciliation — operational ledger vs recognized Accounts Payable</h2>
+            <p class="mt-1 text-slate-500">A purchase order is a commitment, not a payable. Payables are recognized only when goods are received (or an opening balance exists), so the same liability is never counted twice.</p>
+            <table class="mt-3 w-full text-left"><tbody>
+                <tr class="border-t border-slate-100"><td class="py-1.5">Opening balance</td><td class="text-right">{{ $reconciliation['opening_balance'] }}</td></tr>
+                <tr class="border-t border-slate-100"><td class="py-1.5">Purchase-order totals (active orders)</td><td class="text-right">{{ $reconciliation['po_total'] }}</td></tr>
+                <tr class="border-t border-slate-100"><td class="py-1.5">Less: goods not yet received (commitment, not payable)</td><td class="text-right">({{ $reconciliation['unreceived_value'] }})</td></tr>
+                <tr class="border-t border-slate-100"><td class="py-1.5">Less: purchase returns</td><td class="text-right">({{ $reconciliation['returns_value'] }})</td></tr>
+                <tr class="border-t border-slate-100"><td class="py-1.5">Less: supplier payments</td><td class="text-right">({{ $reconciliation['payments_value'] }})</td></tr>
+                <tr class="border-t font-semibold border-slate-100"><td class="py-1.5">Recognized payable</td><td class="text-right">{{ $reconciliation['recognized_payable'] }}</td></tr>
+                <tr class="border-t border-slate-100"><td class="py-1.5">General Ledger AP for this supplier</td><td class="text-right">{{ $reconciliation['gl_ap_balance'] }}</td></tr>
+                <tr class="border-t font-semibold border-slate-100"><td class="py-1.5">Difference (must be 0)</td><td class="text-right">{{ $reconciliation['difference'] }}</td></tr>
+                <tr class="border-t border-slate-100"><td class="py-1.5">Operational ledger balance (PO basis)</td><td class="text-right">{{ $reconciliation['operational_balance'] }}</td></tr>
+                <tr class="border-t border-slate-100"><td class="py-1.5">Cancelled order totals included in operational ledger</td><td class="text-right">{{ $reconciliation['cancelled_po_total'] }}</td></tr>
+                <tr class="border-t border-slate-100"><td class="py-1.5">Supplier advances held (separate from AP)</td><td class="text-right">{{ $reconciliation['advances'] }}</td></tr>
+            </tbody></table>
+        </div>
+        @endif
     </div>
     <div class="mt-4 rounded-xl border border-slate-200 bg-white p-5 text-sm shadow-sm">
         <h2 class="font-semibold">Suppliers</h2>

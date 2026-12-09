@@ -18,6 +18,7 @@ class PayablesManager extends Component
     public ?int $selectedId = null;
     public ?string $message = null;
     public ?array $statement = null;
+    public ?array $reconciliation = null;
 
     public ?int $advanceSupplierId = null;
     public ?int $advanceAccountId = null;
@@ -40,6 +41,7 @@ class PayablesManager extends Component
         $supplier = Supplier::where('tenant_id', $this->tenant()->id)->findOrFail($id);
         $this->selectedId = $id;
         $this->statement = $reports->supplierStatement($this->tenant(), auth()->user(), $supplier);
+        $this->reconciliation = $reports->supplierReconciliation($this->tenant(), auth()->user(), $supplier);
     }
 
     public function recordAdvance(CashBankService $service): void

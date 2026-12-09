@@ -275,9 +275,39 @@ final class AccountingPostingService
         $returnAccount = $this->accounting->mappingAccount($tenant, AccountMapping::SALES_RETURN, $sale->branch_id);
         $arAccount = $this->accounting->mappingAccount($tenant, AccountMapping::ACCOUNTS_RECEIVABLE, $sale->branch_id);
         $advancesAccount = $this->accounting->mappingAccount($tenant, AccountMapping::CUSTOMER_ADVANCES, $sale->branch_id);
-        $lines = [
-            ['account_id' => $returnAccount->id, 'branch_id' => $sale->branch_id, 'debit' => (float) $total, 'credit' => 0, 'customer_id' => $sale->customer_id, 'description' => 'Sales return '.$return->return_no],
-        ];
+        $vatAccount = $this->accounting->mappingAccount($tenant, AccountMapping::VAT_PAYABLE, $sale->branch_id);
+
+        // Split the tax-inclusive return total into its net and tax parts,
+        // per returned line, from the original sale item's tax rate and
+        // the same rounding the return itself used (value = round(net *
+        // (1 + tax%)). The tax originally recognized in VAT Payable is
+        // reversed (Dr VAT Payable); only the net amount reverses revenue
+        // (Dr Sales Return). Multiple tax rates are handled line by line.
+        $netTotal = '0';
+        $taxTotal = '0';
+        foreach ($return->items as $returnItem) {
+            $item = $returnItem->saleItem;
+            $gross = (float) $returnItem->base_quantity * (float) $item->unit_price;
+            $discountShare = (float) $item->discount_amount * ((float) $returnItem->base_quantity / (float) $item->base_quantity);
+            $netRaw = $gross - $discountShare;
+            $value = round($netRaw * (1 + (float) $item->tax_percent / 100), 2);
+            $net = round($netRaw, 2);
+            $netTotal = bcadd($netTotal, number_format($net, 2, '.', ''), 2);
+            $taxTotal = bcadd($taxTotal, number_format($value - $net, 2, '.', ''), 2);
+        }
+        // Guard against drift between the recomputed split and the
+        // stored return total: the split must sum to the total exactly.
+        if (bccomp(bcadd($netTotal, $taxTotal, 2), $total, 2) !== 0) {
+            $taxTotal = bcsub($total, $netTotal, 2);
+        }
+
+        $lines = [];
+        if (bccomp($netTotal, '0', 2) > 0) {
+            $lines[] = ['account_id' => $returnAccount->id, 'branch_id' => $sale->branch_id, 'debit' => (float) $netTotal, 'credit' => 0, 'customer_id' => $sale->customer_id, 'description' => 'Sales return '.$return->return_no];
+        }
+        if (bccomp($taxTotal, '0', 2) > 0) {
+            $lines[] = ['account_id' => $vatAccount->id, 'branch_id' => $sale->branch_id, 'debit' => (float) $taxTotal, 'credit' => 0, 'customer_id' => $sale->customer_id, 'description' => 'VAT reversal '.$return->return_no];
+        }
         if (bccomp($dueReduction, '0', 2) > 0) {
             $lines[] = ['account_id' => $arAccount->id, 'branch_id' => $sale->branch_id, 'debit' => 0, 'credit' => (float) $dueReduction, 'customer_id' => $sale->customer_id, 'description' => 'Return '.$return->return_no];
         }

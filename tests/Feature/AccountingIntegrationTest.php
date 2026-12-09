@@ -377,14 +377,17 @@ class AccountingIntegrationTest extends TestCase
         ]);
 
         $lines = $this->sourceLines($tenant, SaleReturn::class, $return->id);
-        $this->assertLine($lines, '4020', '165.00', '0.00');
+        // Tax-inclusive return 165 = net 150 reversing revenue + 15 reversing VAT Payable.
+        $this->assertLine($lines, '4020', '150.00', '0.00');
+        $this->assertLine($lines, '2050', '15.00', '0.00');
         $this->assertLine($lines, '1010', '0.00', '165.00');
         $this->assertLine($lines, '1040', '100.00', '0.00');
         $this->assertLine($lines, '5010', '0.00', '100.00');
         $this->assertSame(9.0, $this->available($tenant, $branch, $warehouse, $product));
 
         $pl = app(FinancialReportService::class)->profitAndLoss($tenant, $owner, []);
-        $this->assertSame('135.00', $pl['net_revenue']);
+        // Net revenue excludes VAT: 300 gross − 150 net sales return.
+        $this->assertSame('150.00', $pl['net_revenue']);
         $this->assertSame('100.00', $pl['cogs']);
     }
 

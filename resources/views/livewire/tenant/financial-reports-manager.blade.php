@@ -45,7 +45,7 @@
                 <tr class="border-t font-bold border-slate-100"><td class="py-1.5">Net profit / (loss)</td><td class="text-right">{{ $data['net_profit'] }}</td></tr>
             </tbody></table>
         @elseif($report === 'balance_sheet')
-            <h2 class="font-semibold">Balance Sheet as of {{ $data['as_of'] }} — {{ $data['balanced'] ? 'Assets = Liabilities + Equity' : 'OUT OF BALANCE by '.$data['difference'] }}</h2>
+            <h2 class="font-semibold">Balance Sheet as of {{ $data['as_of'] }} — {{ $data['balanced'] ? 'Assets = Liabilities + Equity' : (($data['branch_id'] ?? null) && ! $data['branch_complete'] ? 'INCOMPLETE BRANCH STATEMENT — unallocated balances exist (see below)' : 'OUT OF BALANCE by '.$data['difference']) }}</h2>
             @foreach(['assets' => 'Assets', 'liabilities' => 'Liabilities', 'equity' => 'Equity'] as $key => $label)
                 <h3 class="mt-4 font-semibold">{{ $label }}</h3>
                 <table class="mt-1 w-full text-left"><tbody>
@@ -53,6 +53,9 @@
                 </tbody></table>
             @endforeach
             <p class="mt-3">Current-period profit included in equity: {{ $data['current_profit'] }} · Assets {{ $data['assets'] }} · Liabilities {{ $data['liabilities'] }} · Equity (incl. current profit) {{ $data['equity_total'] }}</p>
+            @if($data['branch_id'] && ! $data['branch_complete'])
+                <div class="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">Branch balance sheet is incomplete: shared equity, opening balances and unallocated transactions are not allocated to this branch (unallocated assets {{ $data['unallocated']['assets'] }}, liabilities {{ $data['unallocated']['liabilities'] }}, equity {{ $data['unallocated']['equity'] }}, unallocated current profit {{ $data['unallocated']['current_profit'] }}). These branch figures are not a standalone balanced balance sheet. Inter-branch cash transfers move balances between branch accounts; equity remains at head-office level unless explicitly allocated.</div>
+            @endif
         @elseif($report === 'cash_flow')
             <h2 class="font-semibold">Cash Flow Statement</h2>
             <table class="mt-3 w-full text-left"><tbody>
