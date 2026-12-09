@@ -102,9 +102,13 @@ registration (and lazily on first accounting use). 32 accounts, all
 
 Tenants may add custom accounts (unique code per tenant, parent must share
 the account type, no circular parents). System accounts cannot be deleted,
-have their code changed, or be deactivated. Group (parent) accounts are
-structural; posting to them is permitted by the engine and is a known
-limitation documented in §9.
+have their code changed, or be deactivated. The five group/header accounts
+(`1000`, `2000`, `3000`, `4000`, `5000`) have `is_postable = false` and
+reject journal lines; only active, postable leaf accounts accept lines.
+The journal engine also rejects party dimensions (customer/supplier)
+belonging to another tenant. Control accounts such as `1010` Cash in Hand
+remain postable even when they have child accounts for individual bank
+accounts.
 
 Default mappings: cash→1010, bank→1020, AR→1030, inventory→1040,
 AP→2010, customer advances→2020, supplier advances→2030, VAT→2050,
@@ -157,7 +161,7 @@ flows behave exactly as in Phases 4–5.
 | POS sale COGS | `sale:{saleId}:cogs` | Dr COGS / Cr Inventory using each sale item's `unit_cost` snapshot and base quantity minus returned quantity — never today's product cost |
 | Customer payment | `sale-payment:{paymentId}` | Dr Cash-Bank (or Customer Advances for method advance) / Cr AR. Refund rows are ignored; the return journal covers refunds |
 | Sale cancellation | `sale-cancel:{id}:main` + `:cogs` | Reverses revenue/VAT/AR; paid amounts become Customer Advances (no auto-refund, as in Phase 5); COGS reversed |
-| Sale return | `sale-return:{id}:main` + `:restock` | Dr Sales Return / Cr AR (due reduction), Cash-Bank (refund), or Customer Advances (store credit / exchange remainder); restock only: Dr Inventory / Cr COGS at snapshot cost. Damaged goods do not increase inventory |
+| Sale return | `sale-return:{id}:main` + `:restock` | Dr Sales Return (net amount) / Dr VAT Payable (tax portion, split per returned line from the original sale item's tax rate with the same rounding the return used) / Cr AR (due reduction), Cash-Bank (refund), or Customer Advances (store credit / exchange remainder); restock only: Dr Inventory / Cr COGS at snapshot cost. Damaged goods do not increase inventory. Returns post in the period of the return date, so a return in a later period reverses VAT in that later period. |
 | Expense paid | `expense:{id}` | Dr expense account / Cr Cash-Bank account |
 | Expense accrued | `expense:{id}` | Dr expense account / Cr AP |
 | Expense payment after accrual | `expense-pay:{id}` | Dr AP / Cr Cash-Bank (clears the payable; expense posted once) |
@@ -187,10 +191,9 @@ filtered by the supplier dimension.
 
 Known limitation: opening-balance entry dates use the party's creation date;
 posting into a locked or missing past period fails safely. Negative opening
-balances are not specially handled. Tenants created before Phase 6 that
-already had accounts do not get the default cash/bank accounts, expense
-categories, or tax rate backfilled by `ensureChartOfAccounts()` — run the
-chart initialization for those tenants before using cash/bank features.
+balances are not specially handled. Tenants created before Phase 6 with
+incomplete defaults are repaired by `initializeAccounting()` (see §11) —
+run it before using cash/bank features for such tenants.
 
 ## 7. Receivables and payables
 
@@ -204,6 +207,16 @@ chart initialization for those tenants before using cash/bank features.
   based; unreceived goods therefore show in the operational balance but
   not in AP aging/GL. The supplier statement shows the operational
   (PO-total) balance alongside the GL balance for that reason.
+- **Supplier reconciliation** (`supplierReconciliation`, shown on the
+  Payables page): opening balance, PO totals (active orders), goods not
+  yet received, returns, payments, the recognized payable, the GL AP
+  balance for the supplier, the GL-vs-recognized difference (must be 0),
+  the operational balance, cancelled order totals, and advances held
+  separately. Policy: a purchase order is a commitment, not a payable; a
+  payable is recognized only on goods receipt or opening balance, so the
+  same liability is never counted twice. Cancelled orders are excluded
+  from recognized payables and disclosed separately because the
+  operational ledger still lists them.
 - **Statements**: customer/supplier operational ledger entries, dues,
   store credit (customers), advances, and the GL balance for the party
   dimension.
@@ -228,10 +241,24 @@ profit & loss, balance sheet, and AR/AP aging
   profit.
 - **Balance Sheet** — assets, liabilities, equity plus the current fiscal
   year's profit added to equity; must satisfy Assets = Liabilities +
-  Equity. Limitation: profit from a prior fiscal year that has not been
-  closed into retained earnings is not carried forward automatically;
-  branch-filtered balance sheets may not balance because equity/opening
-  lines often have no branch.
+  Equity. The profit used is from the fiscal year containing the as-of
+  date. Year-end closing (`AccountingService::closeFiscalYear`) posts one
+  closing journal dated the year's last day that zeroes every income and
+  expense account into Retained Earnings (profit increases it, loss
+  decreases it), then locks all periods. Duplicate closing is prevented
+  by the year status and a posted-closing-journal guard. A controlled
+  correction reopens the year (`reopenFiscalYear`): the closing journal
+  is reversed — never edited or deleted — periods unlock, and re-closing
+  posts a new closing journal. After closing, a closed year's P&L nets
+  to zero (nominal accounts closed) while its profit lives in Retained
+  Earnings and carries into later years' balance sheets. **Branch
+  policy:** a branch-filtered balance sheet is reported as balanced only
+  when the branch equation holds *and* nothing is unallocated. Shared
+  equity, opening balances and transactions with no branch are disclosed
+  as unallocated totals with a warning in the UI; inter-branch cash
+  transfers carry each line's own branch, while equity stays at
+  head-office level unless explicitly allocated. Never read a branch
+  sheet flagged incomplete as a standalone balanced statement.
 - **Cash Flow** — simplified direct method over cash/bank accounts and
   their children; internal transfers skipped; financing = equity/loans
   counterparts, investing = fixed-asset counterparts, else operating.
@@ -266,8 +293,8 @@ Known limitations (in addition to §6/§8 notes):
   and `lockForUpdate` paths (Phase 9).
 - No payment gateway; no bank/bKash/Nagad API; no NBR/Mushak/VAT/legal or
   pharmacy compliance claimed.
-- Group (parent) accounts can be posted to; posted-entry immutability is
-  enforced at the service layer, not by database triggers.
+- Posted-entry immutability is enforced at the service layer, not by
+  database triggers.
 - Draft creation does not assert the period is open until posting.
 - Reversal of a reversal is permitted (it nets to the original state).
 - No receipt-printer hardware integration; no PDF/Excel (xlsx) export —
@@ -291,3 +318,29 @@ entitlement-gated: only Professional/Enterprise plans include the
 features, so Basic/SME tenants operate exactly as before with no GL
 entries. Enabling accounting later for an existing tenant runs the same
 initialization idempotently for accounts/mappings/fiscal year.
+
+## 11. Existing-tenant initialization (pre-Phase 6 tenants)
+
+`AccountingService::initializeAccounting($tenant, $actor)` (permission
+`accounting.accounts.manage`, audit-logged as `accounting.initialized`)
+repairs incomplete defaults for any tenant, including tenants created
+before Phase 6. It is safe and repeatable:
+
+- Creates only missing default accounts (by code, parents first), missing
+  default mappings, the current fiscal year, missing cash/bank accounts
+  (by name), expense categories (by name) and the VAT 15% rate.
+- Corrects `is_postable = false` on the five system group accounts.
+- Never overwrites existing accounts, mappings, custom settings, journals
+  or balances; a second run creates zero records.
+- Tenant isolation is enforced throughout (all queries tenant-scoped).
+
+Execute from the console (run as the tenant's owner for audit logging):
+
+```bash
+php artisan bikrify:init-accounting --tenant=123   # one tenant
+php artisan bikrify:init-accounting --all          # every tenant
+```
+
+The same initialization is available in the UI: Accounting Settings →
+"Initialize / repair accounting defaults". Fiscal-year closing and
+reopening are also available there (Close year / Reopen year buttons).

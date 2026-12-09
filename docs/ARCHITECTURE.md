@@ -226,3 +226,14 @@ and settings; routes are entitlement-gated (`entitled:module,accounting`,
 expenses under `entitled:module,expenses`). See `docs/ACCOUNTING.md` and
 `docs/VERIFICATION_PHASE6.md`. Live MySQL 8 verification remains
 outstanding; local verification used SQLite.
+
+## 15. Phase 6 accounting review & correction
+
+A focused correctness review found and fixed six issues: sales-return
+VAT reversal (per-line net/tax split), fiscal-year closing with
+Retained Earnings transfer and as-of-date balance sheets, branch
+balance-sheet unallocated disclosure, `is_postable` posting rules for
+group/header accounts, idempotent initialization for pre-Phase 6
+tenants, and a supplier reconciliation report distinguishing PO
+commitments from recognized payables. See `docs/ACCOUNTING.md` §§3, 5, 7,
+8, 11 and `docs/VERIFICATION_PHASE6_REVIEW.md`.

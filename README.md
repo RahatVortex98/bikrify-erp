@@ -56,9 +56,12 @@ or log in as Super Admin at `/admin/dashboard`.
 
 ```bash
 php artisan test
-# 194 tests (781 assertions): tenancy, entitlements, subscriptions, catalog,
-# inventory, purchases, sales/POS, and accounting (engine, integrations,
-# reports, security). See docs/VERIFICATION_PHASE6.md for Phase 6 evidence.
+# 209 tests (923 assertions): tenancy, entitlements, subscriptions, catalog,
+# inventory, purchases, sales/POS, accounting (engine, integrations,
+# reports, security) and the Phase 6 accounting review corrections
+# (return VAT, supplier reconciliation, year-end closing, branch
+# balance sheets, postable accounts, tenant initialization).
+# See docs/VERIFICATION_PHASE6.md and docs/VERIFICATION_PHASE6_REVIEW.md.
 ```
 
 ## Development phases

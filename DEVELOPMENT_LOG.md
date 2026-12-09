@@ -454,6 +454,25 @@ key; `AccountingService::updateAccount` accepted unwhitelisted fields.
   intact + 44 new Phase 6 tests: 25 engine, 20 integration; one
   accrued-expense test added during fixes).
 
+### Phase 6 accounting review & correction (2026-12-09)
+
+Focused correctness review before approval. Confirmed and fixed:
+sales-return VAT reversal (returns now Dr Sales Return net + Dr VAT
+Payable, split per line from the original tax rate); fiscal-year closing
+(closing journal into Retained Earnings, duplicate prevention, controlled
+reopen-by-reversal) and balance-sheet fiscal-year selection (as-of date,
+not today); branch balance-sheet unallocated disclosure and completeness
+flag; group/header account posting prevention via new `is_postable`
+column (migration `2026_12_09_000502`); idempotent existing-tenant
+initialization (`initializeAccounting`, `bikrify:init-accounting` command,
+UI button); supplier reconciliation report explaining PO-basis vs
+received-basis AP. One Phase 6 test assertion was corrected to the fixed
+VAT treatment (net revenue 150.00, not 135.00). 14 regression tests added
+in `tests/Feature/AccountingReviewTest.php`. Full suite: 209 passed,
+923 assertions. See `docs/ACCOUNTING.md` and
+`docs/VERIFICATION_PHASE6_REVIEW.md`. Live MySQL 8 verification and
+parallel-concurrency testing remain outstanding.
+
 ## Phases 7–9
 Not started. Each phase gets its own log entry with files, migrations,
 commands, test results, limitations, next steps.
